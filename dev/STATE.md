@@ -1,19 +1,19 @@
 # State
 
 **Updated:** 2026-12-30
-**Phase:** M1 in progress — decisions D-023 – D-027 recorded; building the M1 code now.
+**Phase:** M1 in progress — building the M1 code step by step.
 
 ## Current task
 M1: world engine with rule-based mock villagers, data-driven presets + custom setup wizard, run log + replay,
 terminal UI, CLI, tests, balance pass.
 
 ## What works
-- Docs updated for D-023 – D-027 (budget caps, data-driven presets + wizard, `aiquarium` name, GitHub workflow, EVREN details).
-- GitHub: repo `FrozedCore/Aiquarium` (public) created; git author = FrozedCore (GitHub noreply); first commit re-authored.
-- (code progress is appended below as steps complete)
+- Docs recorded for D-023 – D-027. GitHub: `FrozedCore/Aiquarium` (public), git author `FrozedCore <246857649+FrozedCore@users.noreply.github.com>`, repo-local config.
+- M1.1 scaffold: `pyproject.toml` (editable install done: `pip install -e . --no-build-isolation`), `src/aiquarium/{__init__,__main__,cli}.py`, `config.toml`, `.env.example`, `tests/support.py`, `tests/test_scaffold.py`. `python -m aiquarium --help` works; 3 tests pass.
+- Console output is ASCII-only (Windows console encoding).
 
 ## What is broken / gaps
-- `gh` is not installed on this machine; identity was read from Git Credential Manager (`git credential-manager github list` → FrozedCore) and verified via the public GitHub API.
+- `gh` is not installed; identity came from Git Credential Manager (`FrozedCore`), verified via the public GitHub API. Repo was created public via the GitHub API.
 
 ## Exact next step
-M1.1 scaffold: `pyproject.toml`, `src/aiquarium/` package, `config.toml`, `.env.example`, `python -m aiquarium --help`.
+M1.2: `config.py` (`LLMConfig`, `BudgetConfig`, `Config`, `load_config`, `resolve_budget`) + `rng.py` + tests.

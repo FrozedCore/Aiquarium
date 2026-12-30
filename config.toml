@@ -1,0 +1,25 @@
+# Aiquarium runtime configuration (infrastructure only).
+# The game setup lives in presets/<name>.toml. Secrets live in .env (never committed).
+
+[run]
+preset = "default"          # preset used when --preset is not given
+runs_dir = "runs"           # where run logs are written
+
+[llm]
+provider = "mock"           # mock | evren
+base_url = "https://evren-llmapi.ssyz.org.tr/v1"
+model = "deepseek-v4.1-flash"
+temperature = 0.7
+max_tokens = 300            # cap on the model's reply, per call
+reasoning_effort = "low"    # "low" | "medium" | "high" | "" (empty = do not send the parameter)
+request_delay_s = 5.0       # pause between consecutive requests (EVREN cooldown)
+request_timeout_s = 30.0
+max_transport_retries = 3   # retries on 429 / 5xx / network errors
+schema_retries = 1          # extra attempts when the reply is not a valid action (then: safe default)
+
+[budget]
+# Safety caps only; a normal run never reaches them (D-023).
+# "auto" scales with the run:  calls = population * days * (turns_per_day + 1)
+#   max_requests = 3 * calls + 50        max_total_tokens = 6000 * calls
+max_requests = "auto"
+max_total_tokens = "auto"
