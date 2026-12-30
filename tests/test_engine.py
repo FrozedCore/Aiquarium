@@ -89,7 +89,7 @@ class CompletedRunTests(unittest.TestCase):
             res = run(preset, runs_dir=d)
             run_dir = Path(res.run_dir)
             self.assertEqual(res.reason, "completed")
-            self.assertEqual(res.outcome, "prosperous")
+            self.assertEqual(res.outcome, "survived")  # tight stores: well short of "prosperous" (2 days of food)
             self.assertEqual(res.days_completed, 2)
             self.assertEqual(len(res.alive), 6)
             self.assertEqual((res.dead, res.left), ([], []))
@@ -119,7 +119,7 @@ class CompletedRunTests(unittest.TestCase):
             self.assertEqual(kinds.count("villager_acted"), 36)
             self.assertEqual([e["seq"] for e in events], list(range(len(events))))
             ended = events[-1]["payload"]
-            self.assertEqual((ended["reason"], ended["outcome"], ended["days_completed"]), ("completed", "prosperous", 2))
+            self.assertEqual((ended["reason"], ended["outcome"], ended["days_completed"]), ("completed", "survived", 2))
             self.assertEqual(ended["alive"], res.alive)
             self.assertEqual(ended["error"], None)
             turns = [e["payload"]["name"] for e in events if e["type"] == "turn_started"][:3]
@@ -268,8 +268,9 @@ class FailureHandlingTests(unittest.TestCase):
             acted = [e for e in events if e["type"] == "villager_acted"]
             self.assertEqual(len(acted), 18)
             self.assertTrue(all(e["payload"]["action"] == "rest" for e in acted))
-            # nobody produced anything; the village only ate: 54 - 24 = 30 food
-            self.assertEqual(res.store["food"], 30)
+            # nobody produced anything: 30 - 24 eaten = 6, then 25% spoilage of 6 -> 2 lost -> 4 food
+            self.assertEqual(res.store["food"], 4)
+            self.assertEqual(res.store["wood"], 12)  # 24 - 12 firewood
             self.assertTrue(all(v.health == 100 for v in res.state.villagers))
 
     def test_zero_schema_retries_means_single_attempt(self):

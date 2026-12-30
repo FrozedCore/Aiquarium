@@ -44,6 +44,7 @@ class Villager:
     professions: list[str]
     skills: dict[str, int]  # profession name -> 0..primary_skill
     health: int = 100  # 0..100
+    wounds: int = 0  # part of health lost to injuries; the only part a healer can restore (D-030)
     hunger: int = 0  # 0..100 (100 = starving)
     satchel: dict[str, int] = field(default_factory=dict)  # M3
     alive: bool = True

@@ -49,9 +49,11 @@ class InitialDecisionsTests(MockTestBase):
         view["villager"]["skills"]["woodcutting"] = 2  # a smith who can also chop
         self.assertEqual(decide(view), {"action": "gather_wood"})
 
-    def test_forager_rests_when_herbs_are_plentiful_and_gathers_when_low(self):
+    def test_forager_gathers_herbs_when_low_and_rests_when_plentiful(self):
         forager = by_profession(self.state, "foraging")
-        self.assertEqual(self.decision(forager), {"action": "rest"})  # store has 12 herbs >= 10
+        self.assertEqual(self.decision(forager), {"action": "gather_herbs"})  # 8 herbs < 10
+        self.state.village.store["herbs"] = 12
+        self.assertEqual(self.decision(forager), {"action": "rest"})
         self.state.village.store["herbs"] = 5
         self.assertEqual(self.decision(forager), {"action": "gather_herbs"})
 
@@ -60,19 +62,27 @@ class InitialDecisionsTests(MockTestBase):
 
 
 class SituationDecisionsTests(MockTestBase):
-    def test_healer_treats_the_weakest_patient(self):
+    def test_healer_treats_the_worst_wounds_first(self):
         healer = by_profession(self.state, "healing")
         farmer = by_profession(self.state, "farming")
         woodcutter = by_profession(self.state, "woodcutting")
-        farmer.health = 70
-        woodcutter.health = 85
+        farmer.wounds, farmer.health = 15, 85
+        woodcutter.wounds, woodcutter.health = 10, 90
         self.assertEqual(self.decision(healer), {"action": "heal", "params": {"target": farmer.id}})
-        farmer.health = 100
+        farmer.wounds, farmer.health = 0, 100
         self.assertEqual(self.decision(healer), {"action": "heal", "params": {"target": woodcutter.id}})
+
+    def test_healer_ignores_hunger_only_weakness(self):
+        # health lost to hunger is not a wound: there is nothing for herbs to mend (D-030)
+        healer = by_profession(self.state, "healing")
+        farmer = by_profession(self.state, "farming")
+        farmer.health, farmer.wounds = 60, 0
+        self.assertEqual(self.decision(healer), {"action": "rest"})
 
     def test_healer_without_herbs_cannot_heal(self):
         healer = by_profession(self.state, "healing")
-        by_profession(self.state, "farming").health = 60
+        farmer = by_profession(self.state, "farming")
+        farmer.wounds, farmer.health = 15, 85
         self.state.village.store["herbs"] = 0
         self.assertEqual(self.decision(healer), {"action": "rest"})
 
@@ -83,18 +93,36 @@ class SituationDecisionsTests(MockTestBase):
         farmer.health = 40
         self.assertEqual(self.decision(farmer), {"action": "farm"})
 
-    def test_food_emergency_makes_able_villagers_produce_food(self):
+    def test_food_emergency_makes_idle_villagers_forage(self):
+        # emergency = store holds less than half a day's need (12 for 6 villagers); anyone can forage
+        self.state.village.store["food"] = 10
+        for profession in ("foraging", "smithing", "healing", "woodcutting"):
+            with self.subTest(profession=profession):
+                self.assertEqual(self.decision(by_profession(self.state, profession)), {"action": "forage"})
+
+    def test_farmer_keeps_farming_in_an_emergency(self):
+        self.state.village.store["food"] = 10
+        self.assertEqual(self.decision(by_profession(self.state, "farming")), {"action": "farm"})
+
+    def test_skilled_food_producer_prefers_farm_over_forage(self):
         forager = by_profession(self.state, "foraging")
-        self.state.village.store["food"] = 10  # < 2 days of need (48)
-        # forager has farming 0: cannot help with food, herbs are plentiful -> rests
-        self.assertEqual(self.decision(forager), {"action": "rest"})
+        self.state.village.store["food"] = 10
+        self.assertEqual(self.decision(forager), {"action": "forage"})
         view = self.view(forager)
-        view["villager"]["skills"]["farming"] = 2
+        view["villager"]["skills"]["farming"] = 2  # farm: 0.75*2 = 1.5 -> beats forage base 1.0
         self.assertEqual(decide(view), {"action": "farm"})
 
-    def test_emergency_does_not_change_farmer_default(self):
-        self.state.village.store["food"] = 0
-        self.assertEqual(self.decision(by_profession(self.state, "farming")), {"action": "farm"})
+    def test_no_emergency_at_normal_store_levels(self):
+        self.state.village.store["food"] = 19  # the baseline stock hover; >= 0.5 * need (12)
+        self.assertEqual(self.decision(by_profession(self.state, "smithing")), {"action": "craft_tool"})
+        self.assertEqual(self.decision(by_profession(self.state, "foraging")), {"action": "gather_herbs"})
+        self.assertEqual(self.decision(by_profession(self.state, "woodcutting")), {"action": "gather_wood"})
+
+    def test_starving_villagers_rest_instead_of_working(self):
+        self.state.village.store["food"] = 10
+        farmer = by_profession(self.state, "farming")
+        farmer.health = 39
+        self.assertEqual(self.decision(farmer), {"action": "rest"})  # own health below 40 comes first
 
     def test_inactive_professions_only_rest(self):
         provider = MockProvider(inactive_professions={"smithing"})
@@ -155,8 +183,15 @@ class MockProviderContractTests(MockTestBase):
         view = self.view(by_profession(self.state, "farming"))
         view["store"]["food"] = -999
         view["tools"].append(1)
-        self.assertEqual(self.state.village.store["food"], 54)
+        self.assertEqual(self.state.village.store["food"], 30)
         self.assertEqual(self.state.village.tools, [8, 8])
+
+    def test_view_exposes_wounds_for_the_policy(self):
+        farmer = by_profession(self.state, "farming")
+        farmer.wounds = 15
+        view = self.view(farmer)
+        self.assertEqual(view["villager"]["wounds"], 15)
+        self.assertEqual(next(w for w in view["villagers"] if w["id"] == farmer.id)["wounds"], 15)
 
     def test_tool_target_counts_only_villagers_who_benefit(self):
         preset = replace(self.preset, world=replace(self.preset.world, starting_tools=3))

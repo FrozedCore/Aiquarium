@@ -119,8 +119,20 @@ class FactsTests(unittest.TestCase):
         self.assertEqual(
             f.failed, [{"seq": 16, "villager": "v03", "name": "Petra", "action": "craft_tool", "reason": "needs 2 wood (store has 1)"}]
         )
-        self.assertEqual(f.night, {"seq": 19, "need": 12, "food_used": 12, "resource": "food", "fed": ["Mira", "Bram", "Petra"], "unfed": []})
-        self.assertEqual((f.deaths, f.departures, f.starvation, f.recoveries), ([], [], [], []))
+        self.assertEqual(
+            f.night,
+            {
+                "seq": 19,
+                "need": 12,
+                "food_used": 12,
+                "resource": "food",
+                "fed": ["Mira", "Bram", "Petra"],
+                "unfed": [],
+                "firewood": {},
+                "spoilage": {},
+            },
+        )
+        self.assertEqual((f.deaths, f.departures, f.starvation, f.cold, f.recoveries), ([], [], [], [], []))
 
     def test_speech_is_captured_for_the_narrative(self):
         self.assertEqual(
@@ -244,6 +256,56 @@ class RenderTests(unittest.TestCase):
             render_day_summary(self.facts[0], "fr")
 
 
+def day_with_cold_and_spoilage():
+    return [
+        ROSTER,
+        ev(2, 1, 0, "day_started", day=1),
+        ev(3, 1, -1, "night_resolved", day=1, need=12, food_used=9, resource="food", fed=["v01", "v02"], unfed=["v03"],
+           hunger={"v01": 0, "v02": 0, "v03": 50}, health_changes={"v03": -5, "v01": -8, "v02": -8},
+           firewood={"resource": "wood", "need": 6, "used": 2, "shortfall": True}, spoilage={"food": 3, "herbs": 1}),
+        ev(4, 1, -1, "health_changed", villager="v01", name="Mira", delta=-8, health=92, reason="cold"),
+        ev(5, 1, -1, "health_changed", villager="v02", name="Bram", delta=-8, health=92, reason="cold"),
+        ev(6, 1, -1, "health_changed", villager="v03", name="Petra", delta=-5, health=95, reason="hunger"),
+        ev(7, 1, -1, "day_ended", day=1, alive=["v01", "v02", "v03"], store={"food": 6, "wood": 0, "herbs": 3}, tools=2),
+    ]
+
+
+class ColdHungerSpoilageRenderTests(unittest.TestCase):
+    def setUp(self):
+        self.facts = compute_day_facts(day_with_cold_and_spoilage())[0]
+
+    def test_facts_capture_firewood_spoilage_cold_and_mild_hunger(self):
+        f = self.facts
+        self.assertEqual(f.night["firewood"], {"resource": "wood", "need": 6, "used": 2, "shortfall": True})
+        self.assertEqual(f.night["spoilage"], {"food": 3, "herbs": 1})
+        self.assertEqual([c["name"] for c in f.cold], ["Mira", "Bram"])
+        self.assertEqual(f.starvation, [{"seq": 6, "name": "Petra", "delta": -5, "health": 95, "reason": "hunger"}])
+        self.assertEqual(f.health_end, {"Mira": 92, "Bram": 92, "Petra": 95})
+        self.assertEqual(f.hunger_end, {"Mira": 0, "Bram": 0, "Petra": 50})
+
+    def test_english_rendering(self):
+        text = render_day_summary(self.facts, "en")
+        for expected in (
+            "- Night: the village ate 9/12 food; 2 fed, 1 unfed: Petra [#3]",
+            "- Firewood: the village burned 2/6 wood; the village could not keep warm [#3]",
+            "- Spoilage: 3 food; 1 herbs [#3]",
+            "- Night health: Mira suffered the cold (-8 health -> 92) [#4]; Bram suffered the cold (-8 health -> 92) [#5]; Petra is weakened by hunger (-5 health -> 95) [#6]",
+            "- State: 3/3 alive; Mira 92/0, Bram 92/0, Petra 95/50 (health/hunger)",
+        ):
+            self.assertIn(expected, text)
+
+    def test_turkish_rendering(self):
+        text = render_day_summary(self.facts, "tr")
+        for expected in (
+            "- Gece: köy 9/12 yiyecek yedi; 2 doydu, 1 aç kaldı: Petra [#3]",
+            "- Yakacak: köy 2/6 odun yaktı; köy ısınamadı [#3]",
+            "- Bozulma: 3 yiyecek; 1 ot [#3]",
+            "- Gece sağlık: Mira üşüdü (-8 sağlık -> 92) [#4]; Bram üşüdü (-8 sağlık -> 92) [#5]; Petra açlıktan güçten düştü (-5 sağlık -> 95) [#6]",
+            "- Durum: 3/3 yaşıyor; Mira 92/0, Bram 92/0, Petra 95/50 (sağlık/açlık)",
+        ):
+            self.assertIn(expected, text)
+
+
 class ChroniclerClassTests(unittest.TestCase):
     def test_observe_end_day_and_summaries(self):
         chron = Chronicler("en")
@@ -285,8 +347,10 @@ class EngineChroniclerTests(unittest.TestCase):
             text = (sdir / "day_01.md").read_text(encoding="utf-8")
             self.assertIn("# 1. gün günlüğü", text)
             self.assertIn("## Olgular", text)
-            self.assertIn("- Ambar: yiyecek 54 -> 60 (+6)", text)
+            self.assertIn("- Ambar: yiyecek 30 -> 27 (-3)", text)
             self.assertIn("- Gece: köy 24/24 yiyecek yedi; herkes doydu", text)
+            self.assertIn("- Yakacak: köy 12/12 odun yaktı", text)
+            self.assertIn("- Bozulma: 9 yiyecek; 3 ot", text)
             self.assertIn("## Anlatı", text)
             self.assertTrue(text.endswith("\n"))
             self.assertNotIn(b"\r\n", (sdir / "day_01.md").read_bytes())
@@ -340,9 +404,11 @@ class EngineChroniclerTests(unittest.TestCase):
                          chronicler=Chronicler("en")).run()
             files = sorted((Path(res.run_dir) / "summaries").iterdir())
             self.assertEqual(len(files), res.days_completed)
-            text = (Path(res.run_dir) / "summaries" / "day_06.md").read_text(encoding="utf-8")
-            self.assertIn("# Day 6 chronicle", text)
+            text = (Path(res.run_dir) / "summaries" / "day_04.md").read_text(encoding="utf-8")
+            self.assertIn("# Day 4 chronicle", text)
             self.assertIn("left the village (hunger)", text)
+            self.assertIn("- Firewood:", text)
+            self.assertIn("- Spoilage:", text)
 
 
 def fake_input(answers):

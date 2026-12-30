@@ -1,5 +1,5 @@
 name = "harsh"
-description = "Hungry village: consumption x1.25, starvation 25, migration after 2 hungry nights, crises 0.20/day (severity x1.5), 0.75x starting store."
+description = "Knife's edge: consumption x1.2 (need 29 of 30), starvation 25, migration after 2 hungry nights, crises 0.20/day (severity x1.5), 0.75x starting store."
 
 [run]
 days = 30
@@ -14,7 +14,7 @@ primary_skill = 3
 secondary_skill = 2
 
 [world]
-starting_store = { food = 54, wood = 24, herbs = 12 }
+starting_store = { food = 30, wood = 24, herbs = 8 }
 starting_tools = 2
 tool_durability = 8
 injury_damage = 15
@@ -22,14 +22,21 @@ injury_damage = 15
 [world.night]
 food_resource = "food"
 food_per_person = 4.0
-hunger_fed_recovery = 40
-hunger_unfed_penalty = 35
-health_recovery_when_rested = 5
+hunger_fed_recovery = 25
+hunger_unfed_penalty = 50
+health_recovery_when_rested = 3
+wood_resource = "wood"
+wood_per_person = 2.0
+cold_damage = 8
+spoilage = { food = 0.25, herbs = 0.25 }
+hunger_harm_at = 50
+hunger_harm_damage = 5
+sharing = "roll_order"
 
 [difficulty]
 death_enabled = true
 health_floor = 0
-food_consumption_multiplier = 1.25
+food_consumption_multiplier = 1.2
 starvation_damage = 25
 migration_hungry_days = 2
 crisis_chance_per_day = 0.2
@@ -41,18 +48,18 @@ kind = "produce"
 skill = "farming"
 resource = "food"
 base = 0.0
-per_skill = 1.0
-tool_multiplier = 1.5
-injury_chance = 0.03
+per_skill = 0.75
+tool_multiplier = 2.0
+injury_chance = 0.12
 
 [actions.gather_wood]
 kind = "produce"
 skill = "woodcutting"
 resource = "wood"
 base = 0.0
-per_skill = 1.0
-tool_multiplier = 1.5
-injury_chance = 0.03
+per_skill = 0.75
+tool_multiplier = 2.0
+injury_chance = 0.12
 
 [actions.gather_herbs]
 kind = "produce"
@@ -63,12 +70,21 @@ per_skill = 1.0
 tool_multiplier = 1.0
 injury_chance = 0.0
 
+[actions.forage]
+kind = "produce"
+skill = "farming"
+resource = "food"
+base = 1.0
+per_skill = 0.0
+tool_multiplier = 1.0
+injury_chance = 0.0
+
 [actions.craft_tool]
 kind = "craft_tool"
 skill = "smithing"
 min_skill = 1
 costs = { wood = 2 }
-injury_chance = 0.03
+injury_chance = 0.12
 
 [actions.heal]
 kind = "heal"

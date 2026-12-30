@@ -151,6 +151,19 @@ class NightTests(TerminalTestBase):
         self.emit(1, 0, "health_changed", villager="v01", name="Mira", delta=5, health=95, reason="rest")
         self.assertEqual(self.new_lines(), [])
 
+    def test_night_health_words_for_cold_and_hunger(self):
+        self.emit(1, -1, "health_changed", villager="v01", name="Mira", delta=-8, health=92, reason="cold")
+        self.emit(1, -1, "health_changed", villager="v02", name="Bram", delta=-5, health=95, reason="hunger")
+        self.emit(1, -1, "health_changed", villager="v02", name="Bram", delta=-15, health=80, reason="starvation")
+        self.assertEqual(
+            self.new_lines(),
+            [
+                "  Mira is suffering from the cold (-8 health -> 92)",
+                "  Bram is weakened by hunger (-5 health -> 95)",
+                "  Bram is starving (-15 health -> 80)",
+            ],
+        )
+
 
 class QuietModeTests(TerminalTestBase):
     def setUp(self):

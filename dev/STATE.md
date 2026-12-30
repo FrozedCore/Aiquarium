@@ -1,7 +1,7 @@
 # State
 
 **Updated:** 2026-12-30
-**Phase:** M1 complete and accepted. M2 not started (stopped at the end of M1, as instructed).
+**Phase:** M1 complete; rebalanced per user feedback (D-030). M2 not started — waiting for the user's go-ahead.
 
 ## Current task
 None open. On the user's go-ahead, start M2. The first real EVREN smoke run (M2.7) needs the user's approval first (costs credits).
@@ -20,6 +20,7 @@ None open. On the user's go-ahead, start M2. The first real EVREN smoke run (M2.
   - `chronicler.py` (D-029 M1 slice): observer-only code-built facts, Turkish default / English, event-id citations; theft/gift/trade slots reserved for M3.
   - `ui/terminal.py`: village log, quiet mode, usage report, `day_summary` + `print_safe` (ASCII fold on non-UTF-8 pipes; UTF-8 files).
   - `cli.py`: `run` (--preset/--provider/--seed/--days/--population/--custom/--quiet/--awareness/--no-chronicler/--language/--config), `replay`, `summarize`, `presets`.
+- D-030 rebalance: spoilage + nightly firewood/cold + accumulating hunger (harm at 50, work output ×(1 − hunger/100)) + wounds (healer mends wounds only) + `forage` (mock shortage reaction) + `sharing` policies (`roll_order` default, `equal`, `hungriest_first`, `random`); defaults retuned (food 30/24/8, farm & gather_wood per_skill 0.75 tool ×2, injury 12 %, rested 3, hunger 25/50, wood 2/person, cold 8, spoilage 0.25/0.25); `scripts/balance_report.py`; M3 sharing proposal recorded in D-030.
 
 ## M1 acceptance run (2026-12-30, recorded)
 - `python -m aiquarium run --provider mock --days 30` → run `runs/20261230-165404-42-mock` (seed 42, default preset, awareness unaware, chronicler tr):

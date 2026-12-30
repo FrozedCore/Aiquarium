@@ -34,7 +34,7 @@ class ShippedPresetsTests(unittest.TestCase):
         names = sorted(p.name for p in list_presets())
         self.assertEqual(names, SHIPPED)
 
-    def test_default_matches_d024_numbers(self):
+    def test_default_matches_d030_numbers(self):
         p = load_preset("default")
         self.assertEqual(p.run.days, 30)
         self.assertEqual(p.run.seed, 42)
@@ -44,23 +44,34 @@ class ShippedPresetsTests(unittest.TestCase):
         self.assertEqual(p.population.secondary_skill, 2)
         self.assertEqual(p.population.repeat_order[:2], ["farming", "woodcutting"])
         self.assertEqual(p.population.repeat_order[2], "healing")
-        self.assertEqual(p.world.starting_store, {"food": 54, "wood": 24, "herbs": 12})
+        self.assertEqual(p.world.starting_store, {"food": 30, "wood": 24, "herbs": 8})
         self.assertEqual((p.world.starting_tools, p.world.tool_durability, p.world.injury_damage), (2, 8, 15))
-        self.assertEqual(p.world.night.food_per_person, 4.0)
-        self.assertEqual(p.world.night.hunger_fed_recovery, 40)
-        self.assertEqual(p.world.night.hunger_unfed_penalty, 35)
-        self.assertEqual(p.world.night.health_recovery_when_rested, 5)
+        self.assertEqual(p.world.hunger_work_penalty, 1.0)
+        night = p.world.night
+        self.assertEqual((night.food_resource, night.food_per_person), ("food", 4.0))
+        self.assertEqual((night.hunger_fed_recovery, night.hunger_unfed_penalty, night.health_recovery_when_rested), (25, 50, 3))
+        self.assertEqual((night.wood_resource, night.wood_per_person, night.cold_damage), ("wood", 2.0, 8))
+        self.assertEqual(night.spoilage, {"food": 0.25, "herbs": 0.25})
+        self.assertEqual((night.hunger_harm_at, night.hunger_harm_damage, night.sharing), (50, 5, "roll_order"))
         self.assertTrue(p.difficulty.death_enabled)
         self.assertEqual(p.difficulty.food_consumption_multiplier, 1.0)
         self.assertEqual(p.difficulty.starvation_damage, 15)
         self.assertEqual(p.difficulty.migration_hungry_days, 4)
         self.assertEqual(p.difficulty.crisis_chance_per_day, 0.08)
         self.assertEqual(p.difficulty.starting_resources_multiplier, 1.0)
-        self.assertEqual(sorted(p.actions), ["craft_tool", "farm", "gather_herbs", "gather_wood", "heal", "idle", "rest", "talk"])
+        self.assertEqual(
+            sorted(p.actions), ["craft_tool", "farm", "forage", "gather_herbs", "gather_wood", "heal", "idle", "rest", "talk"]
+        )
         farm = p.actions["farm"]
         self.assertEqual(farm.kind, "produce")
-        self.assertEqual((farm.skill, farm.resource, farm.base, farm.per_skill, farm.tool_multiplier), ("farming", "food", 0.0, 1.0, 1.5))
+        self.assertEqual((farm.skill, farm.resource, farm.base, farm.per_skill, farm.tool_multiplier), ("farming", "food", 0.0, 0.75, 2.0))
+        self.assertEqual(farm.injury_chance, 0.12)
+        self.assertEqual(p.actions["gather_wood"].per_skill, 0.75)
+        self.assertEqual(p.actions["gather_wood"].tool_multiplier, 2.0)
+        forge = p.actions["forage"]
+        self.assertEqual((forge.kind, forge.resource, forge.base, forge.per_skill, forge.tool_multiplier, forge.injury_chance), ("produce", "food", 1.0, 0.0, 1.0, 0.0))
         self.assertEqual(p.actions["craft_tool"].costs, {"wood": 2})
+        self.assertEqual(p.actions["craft_tool"].injury_chance, 0.12)
         self.assertEqual(p.actions["heal"].costs, {"herbs": 1})
         self.assertEqual((p.actions["heal"].base, p.actions["heal"].per_skill), (10.0, 8.0))
         self.assertEqual([o.label for o in p.ending.outcomes], ["prosperous", "survived"])
@@ -77,7 +88,7 @@ class ShippedPresetsTests(unittest.TestCase):
 
     def test_harsh_famine_and_size_variants(self):
         harsh = load_preset("harsh")
-        self.assertEqual(harsh.difficulty.food_consumption_multiplier, 1.25)
+        self.assertEqual(harsh.difficulty.food_consumption_multiplier, 1.2)
         self.assertEqual(harsh.difficulty.starvation_damage, 25)
         self.assertEqual(harsh.difficulty.migration_hungry_days, 2)
         self.assertEqual(harsh.difficulty.crisis_chance_per_day, 0.2)
@@ -167,6 +178,28 @@ class PresetValidationTests(unittest.TestCase):
         self.assert_invalid(lambda d: d["difficulty"].update(migration_hungry_days=-1), "migration_hungry_days")
         self.assert_invalid(lambda d: d["difficulty"].update(crisis_chance_per_day=1.5), "crisis_chance_per_day")
 
+    def test_night_rebalance_fields_are_validated(self):
+        self.assert_invalid(lambda d: d["world"]["night"].update(sharing="lottery"), "sharing")
+        self.assert_invalid(lambda d: d["world"]["night"].update(spoilage={"gold": 0.2}), "spoilage")
+        self.assert_invalid(lambda d: d["world"]["night"].update(spoilage={"food": 1.0}), "spoilage.food")
+        self.assert_invalid(lambda d: d["world"]["night"].update(spoilage={"food": -0.1}), "spoilage.food")
+        self.assert_invalid(lambda d: d["world"]["night"].update(wood_per_person=-1), "wood_per_person")
+        self.assert_invalid(lambda d: d["world"]["night"].update(wood_resource="peat", wood_per_person=1.0), "wood_resource")
+        self.assert_invalid(lambda d: d["world"]["night"].update(cold_damage=-1), "cold_damage")
+        self.assert_invalid(lambda d: d["world"]["night"].update(hunger_harm_at=0), "hunger_harm_at")
+        self.assert_invalid(lambda d: d["world"]["night"].update(hunger_harm_at=101), "hunger_harm_at")
+        self.assert_invalid(lambda d: d["world"]["night"].update(hunger_harm_damage=-1), "hunger_harm_damage")
+        self.assert_invalid(lambda d: d["world"].update(hunger_work_penalty=1.5), "hunger_work_penalty")
+        # a preset without firewood does not need a wood resource in its store
+        d = base_dict()
+        d["world"]["night"].update(wood_per_person=0.0, wood_resource="peat")
+        self.assertEqual(preset_from_dict(d).world.night.wood_per_person, 0.0)
+        # every sharing policy is accepted
+        for policy in ("roll_order", "equal", "hungriest_first", "random"):
+            d = base_dict()
+            d["world"]["night"]["sharing"] = policy
+            self.assertEqual(preset_from_dict(d).world.night.sharing, policy)
+
     def test_action_errors(self):
         self.assert_invalid(lambda d: d["actions"].pop("rest"), "rest")
         self.assert_invalid(lambda d: d["actions"]["farm"].update(kind="cast_spell"), "kind")
@@ -180,7 +213,7 @@ class PresetValidationTests(unittest.TestCase):
         self.assert_invalid(lambda d: d["actions"]["heal"].update(costs={}), "costs")
         self.assert_invalid(lambda d: d["actions"].update({"bad name": {"kind": "idle"}}), "action names")
         def drop_all_produce(d):
-            for name in ("farm", "gather_wood", "gather_herbs"):
+            for name in ("farm", "gather_wood", "gather_herbs", "forage"):
                 d["actions"].pop(name)
 
         self.assert_invalid(drop_all_produce, "produce")

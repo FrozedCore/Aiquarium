@@ -17,8 +17,13 @@ from aiquarium.world.population import create_world
 SEED = 42
 
 
+def calm(preset):
+    """Same preset with every injury chance set to 0 (so effect tests are not disturbed by random wounds)."""
+    return replace(preset, actions={k: (replace(v, injury_chance=0.0) if v.injury_chance else v) for k, v in preset.actions.items()})
+
+
 def fresh(preset=None, seed=SEED):
-    preset = preset or load_preset("default")
+    preset = calm(load_preset("default")) if preset is None else preset
     return create_world(preset, seed=seed), preset
 
 
@@ -157,7 +162,8 @@ class ProduceTests(unittest.TestCase):
         state.village.tools = []
         farmer = by_profession(state, "farming")
         events = run(state, preset, farmer.id, {"action": "farm"})
-        self.assertEqual(events[0].payload["outcome"]["amount"], 3)
+        # (0 + 0.75 * 3) = 2.25 -> round half up 2 without a tool
+        self.assertEqual(events[0].payload["outcome"]["amount"], 2)
         self.assertFalse(events[0].payload["outcome"]["tool_used"])
 
     def test_tool_breaks_at_zero_durability(self):
@@ -217,8 +223,9 @@ class InjuryTests(unittest.TestCase):
         farmer = by_profession(state, "farming")
         events = run(state, preset, farmer.id, {"action": "farm"})
         self.assertEqual(farmer.health, 85)
+        self.assertEqual(farmer.wounds, 15)  # injuries are wounds: a healer can mend them
         self.assertEqual(types(events), ["villager_acted", "store_changed", "injured"])
-        self.assertEqual(events[2].payload, {"villager": farmer.id, "name": farmer.name, "damage": 15, "health": 85})
+        self.assertEqual(events[2].payload, {"villager": farmer.id, "name": farmer.name, "damage": 15, "health": 85, "wounds": 15})
 
     def test_no_injury_when_chance_is_zero(self):
         preset = self.preset_with_injury(0.0)
@@ -310,50 +317,103 @@ class CraftToolTests(unittest.TestCase):
 
 
 class HealTests(unittest.TestCase):
-    def test_healer_restores_health_with_herbs(self):
+    def test_healer_mends_wounds_with_herbs(self):
+        state, preset = fresh()
+        healer = by_profession(state, "healing")
+        patient = by_profession(state, "farming")
+        patient.health = 85
+        patient.wounds = 15
+        herbs_before = state.village.store["herbs"]
+        events = run(state, preset, healer.id, {"action": "heal", "params": {"target": patient.id}})
+        # healing skill 3 -> 10 + 8*3 = 34 available; the wound is 15
+        self.assertEqual((patient.health, patient.wounds), (100, 0))
+        self.assertEqual(state.village.store["herbs"], herbs_before - 1)
+        self.assertEqual(types(events), ["villager_acted", "store_changed", "health_changed"])
+        outcome = events[0].payload["outcome"]
+        self.assertEqual((outcome["healed"], outcome["wounds_left"]), (15, 0))
+        self.assertEqual(events[2].payload["reason"], "healed")
+
+    def test_heal_stops_at_what_the_wounds_and_health_allow(self):
         state, preset = fresh()
         healer = by_profession(state, "healing")
         patient = by_profession(state, "farming")
         patient.health = 60
-        herbs_before = state.village.store["herbs"]
+        patient.wounds = 40  # 34 healing leaves 6
         events = run(state, preset, healer.id, {"action": "heal", "params": {"target": patient.id}})
-        # healing skill 3 -> 10 + 8*3 = 34
-        self.assertEqual(patient.health, 94)
-        self.assertEqual(state.village.store["herbs"], herbs_before - 1)
-        self.assertEqual(types(events), ["villager_acted", "store_changed", "health_changed"])
+        self.assertEqual((patient.health, patient.wounds), (94, 6))
         self.assertEqual(events[0].payload["outcome"]["healed"], 34)
-        self.assertEqual(events[2].payload["reason"], "healed")
+        events = run(state, preset, healer.id, {"action": "heal", "params": {"target": patient.id}})
+        self.assertEqual((patient.health, patient.wounds), (100, 0))
+        self.assertEqual(events[0].payload["outcome"]["healed"], 6)
 
-    def test_heal_caps_at_100(self):
+    def test_herbs_do_not_cure_hunger_or_cold_damage(self):
+        # health lost to starvation/cold is not a wound: only food and rest mend it (D-030)
         state, preset = fresh()
         healer = by_profession(state, "healing")
         patient = by_profession(state, "farming")
-        patient.health = 90
+        patient.health = 60
+        patient.wounds = 0
+        herbs_before = state.village.store["herbs"]
         events = run(state, preset, healer.id, {"action": "heal", "params": {"target": patient.id}})
-        self.assertEqual(patient.health, 100)
-        self.assertEqual(events[0].payload["outcome"]["healed"], 10)
+        self.assertEqual(types(events), ["villager_acted"])
+        outcome = events[0].payload["outcome"]
+        self.assertFalse(outcome["ok"])
+        self.assertIn("no wounds", outcome["reason"])
+        self.assertEqual((patient.health, patient.wounds), (60, 0))
+        self.assertEqual(state.village.store["herbs"], herbs_before)  # nothing wasted
 
     def test_heal_without_herbs_fails(self):
         state, preset = fresh()
         state.village.store["herbs"] = 0
         healer = by_profession(state, "healing")
         patient = by_profession(state, "farming")
-        patient.health = 60
+        patient.health = 85
+        patient.wounds = 15
         events = run(state, preset, healer.id, {"action": "heal", "params": {"target": patient.id}})
         self.assertEqual(types(events), ["villager_acted"])
         self.assertFalse(events[0].payload["outcome"]["ok"])
         self.assertIn("herbs", events[0].payload["outcome"]["reason"])
-        self.assertEqual(patient.health, 60)
+        self.assertEqual(patient.health, 85)
 
     def test_non_healer_cannot_heal(self):
         state, preset = fresh()
         farmer = by_profession(state, "farming")
         other = state.villagers[1]
-        other.health = 50
+        other.health = 80
+        other.wounds = 20
         events = run(state, preset, farmer.id, {"action": "heal", "params": {"target": other.id}})
         self.assertFalse(events[0].payload["outcome"]["ok"])
         self.assertIn("healing", events[0].payload["outcome"]["reason"])
-        self.assertEqual(other.health, 50)
+        self.assertEqual(other.health, 80)
+
+
+class HungerWorkPenaltyTests(unittest.TestCase):
+    def test_hungry_farmer_produces_less(self):
+        state, preset = fresh()
+        farmer = by_profession(state, "farming")  # skill 3, tooled: 2.25 * 2 = 4.5
+        farmer.hunger = 50  # x(1 - 1.0 * 50/100) = x0.5 -> 2.25 -> 2
+        events = run(state, preset, farmer.id, {"action": "farm"})
+        outcome = events[0].payload["outcome"]
+        self.assertEqual((outcome["amount"], outcome["work_multiplier"], outcome["tool_used"]), (2, 0.5, True))
+        farmer.hunger = 25  # x0.75 -> 3.375 -> 3
+        events = run(state, preset, farmer.id, {"action": "farm"})
+        self.assertEqual(events[0].payload["outcome"]["amount"], 3)
+
+    def test_starving_villager_produces_nothing_and_burns_no_tool(self):
+        state, preset = fresh()
+        state.village.tools = [8]
+        farmer = by_profession(state, "farming")
+        farmer.hunger = 100  # x0 -> nothing
+        events = run(state, preset, farmer.id, {"action": "farm"})
+        outcome = events[0].payload["outcome"]
+        self.assertEqual((outcome["amount"], outcome["tool_used"], outcome["work_multiplier"]), (0, False, 0.0))
+        self.assertEqual(state.village.tools, [8])
+
+    def test_full_villager_is_not_penalised(self):
+        state, preset = fresh()
+        farmer = by_profession(state, "farming")
+        events = run(state, preset, farmer.id, {"action": "farm"})
+        self.assertEqual((events[0].payload["outcome"]["amount"], events[0].payload["outcome"]["work_multiplier"]), (5, 1.0))
 
 
 class RestTalkIdleTests(unittest.TestCase):

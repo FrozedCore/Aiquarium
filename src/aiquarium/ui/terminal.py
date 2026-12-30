@@ -15,6 +15,14 @@ def _store_text(store: dict[str, int]) -> str:
     return ", ".join(f"{name} {amount}" for name, amount in store.items())
 
 
+_NIGHT_HEALTH_WORDS = {
+    "starvation": "is starving",
+    "hunger": "is weakened by hunger",
+    "cold": "is suffering from the cold",
+    "rested": "recovers",
+}
+
+
 _TURKISH_FOLD = str.maketrans("ıİşŞğĞüÜöÖçÇâîû", "iIsSgGuUoOcCaiu")
 
 
@@ -148,7 +156,7 @@ class TerminalUI:
         elif t == "health_changed":
             # Day-time health changes are already part of the action line; print night ones only.
             if event.turn == -1 and not self.quiet:
-                word = "is starving" if p.get("reason") == "starvation" else "recovers"
+                word = _NIGHT_HEALTH_WORDS.get(p.get("reason"), "is unwell")
                 self._p(f"  {p['name']} {word} ({p['delta']:+d} health -> {p['health']})")
 
         elif t == "night_resolved":

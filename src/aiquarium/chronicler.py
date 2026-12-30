@@ -32,8 +32,9 @@ class DayFacts:
     consumed: list[dict[str, Any]] = field(default_factory=list)  # {villager, name, resource, amount, action, seqs}
     crafted: list[dict[str, Any]] = field(default_factory=list)  # {seq, villager, name}
     broken: list[dict[str, Any]] = field(default_factory=list)  # {seq, villager}
-    night: dict[str, Any] | None = None  # {seq, need, food_used, resource, fed: [names], unfed: [names]}
-    starvation: list[dict[str, Any]] = field(default_factory=list)  # {seq, name, delta, health}
+    night: dict[str, Any] | None = None  # {seq, need, food_used, resource, fed, unfed, firewood, spoilage}
+    starvation: list[dict[str, Any]] = field(default_factory=list)  # {seq, name, delta, health, reason}
+    cold: list[dict[str, Any]] = field(default_factory=list)  # {seq, name, delta, health}
     recoveries: list[dict[str, Any]] = field(default_factory=list)  # {seq, name, delta, health}
     injuries: list[dict[str, Any]] = field(default_factory=list)  # {seq, villager, name, damage, health}
     deaths: list[dict[str, Any]] = field(default_factory=list)  # {seq, villager, name, cause}
@@ -132,8 +133,12 @@ def compute_day_facts(events: list[dict[str, Any]]) -> list[DayFacts]:
                 )
             elif t == "health_changed":
                 health[p["villager"]] = p["health"]
-                if p.get("reason") == "starvation":
-                    facts.starvation.append({"seq": seq, "name": p.get("name"), "delta": p["delta"], "health": p["health"]})
+                if p.get("reason") in ("starvation", "hunger"):
+                    facts.starvation.append(
+                        {"seq": seq, "name": p.get("name"), "delta": p["delta"], "health": p["health"], "reason": p["reason"]}
+                    )
+                elif p.get("reason") == "cold":
+                    facts.cold.append({"seq": seq, "name": p.get("name"), "delta": p["delta"], "health": p["health"]})
                 elif p.get("reason") == "rested":
                     facts.recoveries.append({"seq": seq, "name": p.get("name"), "delta": p["delta"], "health": p["health"]})
             elif t == "night_resolved":
@@ -149,6 +154,8 @@ def compute_day_facts(events: list[dict[str, Any]]) -> list[DayFacts]:
                     "resource": resource or "food",
                     "fed": [names.get(v, v) for v in p.get("fed", [])],
                     "unfed": [names.get(v, v) for v in p.get("unfed", [])],
+                    "firewood": p.get("firewood") or {},
+                    "spoilage": p.get("spoilage") or {},
                 }
             elif t == "speech":
                 facts.speech.append(
@@ -205,6 +212,11 @@ _LABELS: dict[str, dict[str, Any]] = {
         "everyone_fed": "; everyone was fed",
         "unfed": "; {fed} fed, {unfed} unfed: {names}",
         "night_health": "Night health",
+        "firewood": "Firewood",
+        "firewood_burned": "the village burned {used}/{need} {resource}",
+        "firewood_short": "; the village could not keep warm",
+        "spoilage": "Spoilage",
+        "spoiled_item": "{amount} {resource}",
         "injuries": "Injuries",
         "deaths": "Deaths",
         "departures": "Departures",
@@ -217,6 +229,8 @@ _LABELS: dict[str, dict[str, Any]] = {
         "spent": "{name} spent {amount} {resource} ({action})",
         "hurt": "{name} was hurt (-{damage} health -> {health})",
         "starving": "{name} is starving ({delta:+d} health -> {health})",
+        "weakened": "{name} is weakened by hunger ({delta:+d} health -> {health})",
+        "cold": "{name} suffered the cold ({delta:+d} health -> {health})",
         "recovered": "{name} recovers ({delta:+d} health -> {health})",
         "died": "{name} died of {cause}",
         "left": "{name} left the village ({reason})",
@@ -244,6 +258,11 @@ _LABELS: dict[str, dict[str, Any]] = {
         "everyone_fed": "; herkes doydu",
         "unfed": "; {fed} doydu, {unfed} aç kaldı: {names}",
         "night_health": "Gece sağlık",
+        "firewood": "Yakacak",
+        "firewood_burned": "köy {used}/{need} {resource} yaktı",
+        "firewood_short": "; köy ısınamadı",
+        "spoilage": "Bozulma",
+        "spoiled_item": "{amount} {resource}",
         "injuries": "Yaralanmalar",
         "deaths": "Ölümler",
         "departures": "Ayrılmalar",
@@ -256,6 +275,8 @@ _LABELS: dict[str, dict[str, Any]] = {
         "spent": "{name} {amount} {resource} harcadı ({action})",
         "hurt": "{name} yaralandı (-{damage} sağlık -> {health})",
         "starving": "{name} açlıktan zayıfladı ({delta:+d} sağlık -> {health})",
+        "weakened": "{name} açlıktan güçten düştü ({delta:+d} sağlık -> {health})",
+        "cold": "{name} üşüdü ({delta:+d} sağlık -> {health})",
         "recovered": "{name} toparlandı ({delta:+d} sağlık -> {health})",
         "died": "{name} {cause} nedeniyle öldü",
         "left": "{name} köyden ayrıldı ({reason})",
@@ -318,7 +339,11 @@ def render_facts(facts: DayFacts, language: str = DEFAULT_LANGUAGE) -> str:
     else:
         lines.append(f"- {L['spending']}: {none}")
 
-    night_health_items = [L["starving"].format(**s) + f" {_refs([s['seq']])}" for s in facts.starvation]
+    night_health_items = [L["cold"].format(**c) + f" {_refs([c['seq']])}" for c in facts.cold]
+    night_health_items += [
+        L["starving" if s.get("reason", "starvation") == "starvation" else "weakened"].format(**s) + f" {_refs([s['seq']])}"
+        for s in facts.starvation
+    ]
     night_health_items += [L["recovered"].format(**r) + f" {_refs([r['seq']])}" for r in facts.recoveries]
 
     if facts.night is None:
@@ -328,6 +353,15 @@ def render_facts(facts: DayFacts, language: str = DEFAULT_LANGUAGE) -> str:
         head = L["night_text"].format(used=n["food_used"], need=n["need"], resource=res(n["resource"]))
         tail = L["everyone_fed"] if not n["unfed"] else L["unfed"].format(fed=len(n["fed"]), unfed=len(n["unfed"]), names=", ".join(n["unfed"]))
         lines.append(f"- {L['night']}: {head}{tail} {_refs([n['seq']])}")
+        firewood = n.get("firewood") or {}
+        if firewood.get("need", 0) > 0:
+            fw_head = L["firewood_burned"].format(used=firewood.get("used", 0), need=firewood["need"], resource=res(firewood.get("resource", "wood")))
+            fw_tail = L["firewood_short"] if firewood.get("shortfall") else ""
+            lines.append(f"- {L['firewood']}: {fw_head}{fw_tail} {_refs([n['seq']])}")
+        spoilage = n.get("spoilage") or {}
+        if spoilage:
+            items = [L["spoiled_item"].format(amount=amount, resource=res(r)) for r, amount in spoilage.items()]
+            lines.append(f"- {L['spoilage']}: " + "; ".join(items) + f" {_refs([n['seq']])}")
         if night_health_items:
             lines.append(f"- {L['night_health']}: " + "; ".join(night_health_items))
         else:

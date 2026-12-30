@@ -55,6 +55,7 @@ def build_policy_view(state: WorldState, villager: Villager, preset: Preset, day
             "professions": list(villager.professions),
             "skills": dict(villager.skills),
             "health": villager.health,
+            "wounds": villager.wounds,
             "hunger": villager.hunger,
         },
         "villagers": [
@@ -64,6 +65,7 @@ def build_policy_view(state: WorldState, villager: Villager, preset: Preset, day
                 "professions": list(v.professions),
                 "skills": dict(v.skills),
                 "health": v.health,
+                "wounds": v.wounds,
                 "alive": v.alive,
                 "left": v.left,
             }

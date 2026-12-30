@@ -24,6 +24,7 @@ mock provider, engine loop, run log, replay provider, terminal UI, CLI `run`/`re
 - [x] 1.9 Balance pass: run the scenario suite, tune `presets/*.toml`, keep tests green. Scenario tests: `default` 30 days → prosperous; smith idle → no tools crafted, tools and food fall to 0, outcome drops to survived; healer idle → 0 heals, injuries recover only by nightly rest; `gentle` + total scarcity → nobody dies or leaves, health never below the floor; `famine` → collapsed with departures; core imports no `ui`.
 - [x] 1.10 Chronicler, code-built facts (D-029): `aiquarium/chronicler.py` — observer-only `Chronicler`, `compute_day_facts` / `render_day_summary` (Turkish default, English), `runs/<id>/summaries/day_NN.md`, terminal `day_summary`, `[chronicler] enabled/language/model` config, `run --no-chronicler` / `--language`, `summarize` command for saved logs; theft/gift/trade categories reserved for M3 events. Tests.
 - [x] 1.11 M1 acceptance run recorded in `dev/STATE.md`; all checkboxes ticked (run 20261230-165404-42-mock: prosperous, 6/6 alive, 540 requests, replay OK, 278 tests).
+- [x] 1.12 Rebalance (D-030): food/herb spoilage, nightly firewood burn with cold damage on a shortfall, accumulating hunger (missed meal +50 vs meal −25) with harm from hunger 50 and hunger-scaled work output, wounds (healers mend wounds only; food and rest mend hunger and cold), `forage` action + mock shortage reaction, `sharing` policies (`roll_order` default; `equal`, `hungriest_first`, `random`), default preset retuned and the other presets re-derived; `scripts/balance_report.py` (many seeds x each profession idle); scenario tests incl. sustained 40 % shortage → departure/death before day 30; wizard asks the new night fields.
 
 **Command to see it working:**
 `python -m aiquarium run --provider mock --days 30`
@@ -31,6 +32,7 @@ mock provider, engine loop, run log, replay provider, terminal UI, CLI `run`/`re
 `python -m aiquarium replay runs/<run_id>` reproduces the same log; `python -m aiquarium presets` lists the presets;
 `python -m aiquarium run --custom` walks through a custom setup; `python -m aiquarium summarize runs/<run_id>` rebuilds the daily chronicle from a saved log;
 `python -m unittest discover -s tests -v` is green. Each day also prints its chronicle summary (Turkish by default) and saves it to `runs/<id>/summaries/day_NN.md`.
+`python scripts/balance_report.py --seeds 20` runs many seeds with all villagers working and with each profession idle in turn and prints the balance table (harm day, outcomes, end stores).
 
 **Acceptance criteria**
 - Mock run needs no network; two runs with the same seed give identical `events.jsonl`; replay reproduces them without API calls.
@@ -77,6 +79,7 @@ Build: locations and perception, memory log with recall budget and summarization
 - [ ] 3.9 Rumors and lies with a scripted stub provider: a told claim stays hearsay, can travel A→B→C, and is never stored as fact.
 - [ ] 3.10 Record the M3 acceptance run in `dev/STATE.md`.
 - [ ] 3.11 Chronicler analysis (D-029): lie detection — a lie is a statement that contradicts what the speaker actually knew, an honest mistake is not a lie — and relationship-change analysis (conflicts, alliances) in the narrative; theft/gift/trade facts filled from `take`/`give` events; every claim cites event ids, uncertain cases marked as uncertain. Tests with scripted logs.
+- [ ] 3.12 Sharing by the villagers themselves (D-030 proposal, confirm with the user first): replace the code's nightly `sharing` rule with dusk decisions — eat at the common hearth, take rations into a satchel, give, or steal unnoticed; code only enforces quantities and resolves the night from satchels first, then the common store.
 
 **Command to see it working:**
 `python -m aiquarium run --provider mock --days 10` then `python -m aiquarium inspect runs/<run_id> --villager <name>`

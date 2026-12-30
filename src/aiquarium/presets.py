@@ -19,6 +19,10 @@ MAX_POPULATION = 12
 
 ACTION_KINDS = ("produce", "craft_tool", "heal", "rest", "talk", "idle")
 
+# How the code shares food on a night when the store cannot feed everyone (D-030).
+# M3 replaces this code rule with the villagers' own decisions (hoard, give, steal).
+SHARING_POLICIES = ("roll_order", "equal", "hungriest_first", "random")
+
 # Fields an action of each kind may set. Any other ActionSpec field must stay at its default.
 _KIND_FIELDS: dict[str, tuple[str, ...]] = {
     "produce": ("kind", "skill", "resource", "base", "per_skill", "tool_multiplier", "injury_chance"),
@@ -65,17 +69,25 @@ class PopulationSpec:
 class NightSpec:
     food_resource: str = "food"
     food_per_person: float = 4.0
-    hunger_fed_recovery: int = 40
-    hunger_unfed_penalty: int = 35
+    hunger_fed_recovery: int = 25
+    hunger_unfed_penalty: int = 50
     health_recovery_when_rested: int = 5
+    wood_resource: str = "wood"  # resource burned as firewood each night
+    wood_per_person: float = 2.0  # firewood units per villager per night (0 = no firewood)
+    cold_damage: int = 8  # health every living villager loses on a night when firewood is short
+    spoilage: dict[str, float] = field(default_factory=lambda: {"food": 0.25, "herbs": 0.25})  # share lost per night
+    hunger_harm_at: int = 50  # health starts dropping once hunger reaches this
+    hunger_harm_damage: int = 5  # health lost per night while hunger is in [hunger_harm_at, 100)
+    sharing: str = "roll_order"  # how a short store is shared (see SHARING_POLICIES)
 
 
 @dataclass
 class WorldSpec:
-    starting_store: dict[str, int] = field(default_factory=lambda: {"food": 54, "wood": 24, "herbs": 12})
+    starting_store: dict[str, int] = field(default_factory=lambda: {"food": 30, "wood": 24, "herbs": 12})
     starting_tools: int = 2
     tool_durability: int = 8
     injury_damage: int = 15
+    hunger_work_penalty: float = 1.0  # share of work output lost at hunger 100 (linear: x (1 - p * hunger/100))
     night: NightSpec = field(default_factory=NightSpec)
 
 
@@ -129,15 +141,19 @@ class EndingSpec:
 def default_actions() -> dict[str, ActionSpec]:
     return {
         "farm": ActionSpec(
-            "produce", skill="farming", resource="food", base=0.0, per_skill=1.0, tool_multiplier=1.5, injury_chance=0.03
+            "produce", skill="farming", resource="food", base=0.0, per_skill=0.75, tool_multiplier=2.0, injury_chance=0.08
         ),
         "gather_wood": ActionSpec(
-            "produce", skill="woodcutting", resource="wood", base=0.0, per_skill=1.0, tool_multiplier=1.5, injury_chance=0.03
+            "produce", skill="woodcutting", resource="wood", base=0.0, per_skill=0.75, tool_multiplier=2.0, injury_chance=0.08
         ),
         "gather_herbs": ActionSpec(
             "produce", skill="foraging", resource="herbs", base=0.0, per_skill=1.0, tool_multiplier=1.0, injury_chance=0.0
         ),
-        "craft_tool": ActionSpec("craft_tool", skill="smithing", min_skill=1, costs={"wood": 2}, injury_chance=0.03),
+        # Anyone can forage a little food when the village is short (needs no skill, no tool).
+        "forage": ActionSpec(
+            "produce", skill="farming", resource="food", base=1.0, per_skill=0.0, tool_multiplier=1.0, injury_chance=0.0
+        ),
+        "craft_tool": ActionSpec("craft_tool", skill="smithing", min_skill=1, costs={"wood": 2}, injury_chance=0.08),
         "heal": ActionSpec("heal", skill="healing", min_skill=1, costs={"herbs": 1}, base=10.0, per_skill=8.0),
         "rest": ActionSpec("rest", health_gain=5.0),
         "talk": ActionSpec("talk"),
@@ -217,6 +233,23 @@ def _get_str_list(table: dict[str, Any], key: str, default: list[str], where: st
     return list(value)
 
 
+def _get_float_map(table: dict[str, Any], key: str, default: dict[str, float], where: str) -> dict[str, float]:
+    if key not in table:
+        return dict(default)
+    value = table[key]
+    if not isinstance(value, dict):
+        raise PresetError(f"{where}.{key}: expected a table of numbers, got {value!r}")
+    out: dict[str, float] = {}
+    for k, v in value.items():
+        if not isinstance(k, str) or isinstance(v, bool) or not isinstance(v, (int, float)):
+            raise PresetError(f"{where}.{key}: expected resource = number, got {k!r} = {v!r}")
+        out[k] = float(v)
+    return out
+
+
+_FLOAT_MAP_FIELDS = {"spoilage"}
+
+
 def _get_int_map(table: dict[str, Any], key: str, default: dict[str, int], where: str) -> dict[str, int]:
     if key not in table:
         return dict(default)
@@ -291,7 +324,8 @@ def _section_from_dict(cls: type, raw: Any, where: str) -> Any:
         elif isinstance(getattr(defaults, key), list):
             kwargs[key] = _get_str_list(d, key, getattr(defaults, key), where)
         elif isinstance(getattr(defaults, key), dict):
-            kwargs[key] = _get_int_map(d, key, getattr(defaults, key), where)
+            getter = _get_float_map if key in _FLOAT_MAP_FIELDS else _get_int_map
+            kwargs[key] = getter(d, key, getattr(defaults, key), where)
         else:  # pragma: no cover - defensive
             raise PresetError(f"{where}.{key}: unsupported field type")
     return cls(**kwargs)
@@ -521,6 +555,31 @@ def validate_preset(preset: Preset) -> Preset:
         raise PresetError("world.night.food_per_person: must be > 0")
     if night.hunger_fed_recovery < 0 or night.hunger_unfed_penalty <= 0 or night.health_recovery_when_rested < 0:
         raise PresetError("world.night: hunger/health recovery values out of range")
+    if isinstance(night.wood_per_person, bool) or not isinstance(night.wood_per_person, (int, float)) or night.wood_per_person < 0:
+        raise PresetError("world.night.wood_per_person: must be >= 0 (0 = no firewood)")
+    if isinstance(night.cold_damage, bool) or not isinstance(night.cold_damage, int) or night.cold_damage < 0:
+        raise PresetError("world.night.cold_damage: must be an integer >= 0")
+    if night.wood_per_person > 0 and night.wood_resource not in world.starting_store:
+        raise PresetError(f"world.night.wood_resource: {night.wood_resource!r} is not in world.starting_store")
+    if not isinstance(night.spoilage, dict):
+        raise PresetError("world.night.spoilage: expected a table of resource = fraction")
+    for res, fraction in night.spoilage.items():
+        if res not in world.starting_store:
+            raise PresetError(f"world.night.spoilage: {res!r} is not in world.starting_store")
+        if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not (0.0 <= fraction < 1.0):
+            raise PresetError(f"world.night.spoilage.{res}: must be within 0..1 (exclusive of 1)")
+    if isinstance(night.hunger_harm_at, bool) or not isinstance(night.hunger_harm_at, int) or not (1 <= night.hunger_harm_at <= 100):
+        raise PresetError("world.night.hunger_harm_at: must be an integer within 1..100")
+    if isinstance(night.hunger_harm_damage, bool) or not isinstance(night.hunger_harm_damage, int) or night.hunger_harm_damage < 0:
+        raise PresetError("world.night.hunger_harm_damage: must be an integer >= 0")
+    if night.sharing not in SHARING_POLICIES:
+        raise PresetError(f"world.night.sharing: expected one of {SHARING_POLICIES}, got {night.sharing!r}")
+    if (
+        isinstance(world.hunger_work_penalty, bool)
+        or not isinstance(world.hunger_work_penalty, (int, float))
+        or not (0.0 <= world.hunger_work_penalty <= 1.0)
+    ):
+        raise PresetError("world.hunger_work_penalty: must be within 0..1")
 
     diff = preset.difficulty
     if not isinstance(diff.death_enabled, bool):

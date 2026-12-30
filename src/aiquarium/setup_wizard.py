@@ -61,7 +61,7 @@ def _ask_int(ask: Ask, say: Say, prompt: str, default: int, lo: int | None = Non
         return value
 
 
-def _ask_float(ask: Ask, say: Say, prompt: str, default: float, lo: float | None = None) -> float:
+def _ask_float(ask: Ask, say: Say, prompt: str, default: float, lo: float | None = None, hi: float | None = None) -> float:
     while True:
         raw = ask(f"{prompt} [{default}]: ").strip()
         if raw == "":
@@ -73,6 +73,9 @@ def _ask_float(ask: Ask, say: Say, prompt: str, default: float, lo: float | None
             continue
         if lo is not None and value < lo:
             say(f"  Must be at least {lo}.")
+            continue
+        if hi is not None and value > hi:
+            say(f"  Must be at most {hi}.")
             continue
         return value
 
@@ -137,11 +140,12 @@ def custom_setup(
 
     Prompts (in order): name; population; days; turns; seed; each starting-store resource;
     starting tools; tool durability; injury damage; food per person; hunger recovery after a
-    meal; hunger added by a missed meal; health regained per rested night; death enabled;
-    health floor; consumption multiplier; starvation damage; hungry nights before leaving;
-    starting resources multiplier; yields (base, per_skill, tool_multiplier) of every produce
-    action; costs of craft actions; costs and healing numbers of heal actions; each ending
-    rule; fallback outcome label; "Save as a preset?" (then file name, overwrite check).
+    meal; hunger added by a missed meal; health regained per rested night; firewood per person;
+    cold damage; spoilage per spoilable resource; death enabled; health floor; consumption
+    multiplier; starvation damage; hungry nights before leaving; starting resources multiplier;
+    yields (base, per_skill, tool_multiplier) of every produce action; costs of craft actions;
+    costs and healing numbers of heal actions; each ending rule; fallback outcome label;
+    "Save as a preset?" (then file name, overwrite check).
     """
     ask = input if ask is None else ask
     say = print if say is None else say
@@ -166,6 +170,12 @@ def custom_setup(
     fed_recovery = _ask_int(ask, say, "Hunger recovery after a meal", night.hunger_fed_recovery, 0)
     unfed_penalty = _ask_int(ask, say, "Hunger added by a missed meal", night.hunger_unfed_penalty, 1)
     rested_recovery = _ask_int(ask, say, "Health regained per rested night", night.health_recovery_when_rested, 0)
+    wood_per_person = _ask_float(ask, say, "Firewood per person per night (0 = none)", night.wood_per_person, lo=0.0)
+    cold_damage = _ask_int(ask, say, "Cold damage per night when firewood is short", night.cold_damage, 0)
+    spoilage = {
+        res: _ask_float(ask, say, f"Spoilage of {res} per night (share lost, 0-0.99)", frac, lo=0.0, hi=0.99)
+        for res, frac in night.spoilage.items()
+    }
 
     d = base.difficulty
     death_enabled = _ask_yes_no(ask, say, "Death enabled", d.death_enabled)
@@ -231,6 +241,9 @@ def custom_setup(
                     hunger_fed_recovery=fed_recovery,
                     hunger_unfed_penalty=unfed_penalty,
                     health_recovery_when_rested=rested_recovery,
+                    wood_per_person=wood_per_person,
+                    cold_damage=cold_damage,
+                    spoilage=spoilage,
                 ),
             ),
             difficulty=replace(

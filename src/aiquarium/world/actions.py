@@ -150,10 +150,16 @@ def _injury_details(actor: Villager, preset: Preset) -> list[tuple[str, dict[str
     before = actor.health
     new_health, died = compute_damage(before, preset.world.injury_damage, preset)
     actor.health = new_health
+    dealt = before - new_health
+    if dealt > 0:
+        actor.wounds = min(actor.health, actor.wounds + dealt)  # injuries are wounds: a healer can mend them
     details: list[tuple[str, dict[str, Any]]] = []
     if new_health != before:
         details.append(
-            ("injured", {"villager": actor.id, "name": actor.name, "damage": before - new_health, "health": new_health})
+            (
+                "injured",
+                {"villager": actor.id, "name": actor.name, "damage": dealt, "health": new_health, "wounds": actor.wounds},
+            )
         )
     if died and actor.alive:
         actor.alive = False
@@ -182,21 +188,23 @@ def apply_action(
     if kind == "produce":
         skill = actor.skills.get(spec.skill, 0) if spec.skill else 0
         base_yield = spec.base + spec.per_skill * skill
+        # Hungry hands work less (D-030): linear from x1 at hunger 0 to x(1 - penalty) at hunger 100.
+        work_multiplier = 1.0 - preset.world.hunger_work_penalty * actor.hunger / 100.0
         used_tool = False
         tool_broke = False
         # A tool is used automatically when it would help, if one is available. The
         # lowest remaining durability is used up first (deterministic choice).
-        if spec.tool_multiplier != 1.0 and base_yield > 0 and state.village.tools:
+        if spec.tool_multiplier != 1.0 and base_yield > 0 and work_multiplier > 0 and state.village.tools:
             idx = min(range(len(state.village.tools)), key=lambda i: (state.village.tools[i], i))
             state.village.tools[idx] -= 1
             used_tool = True
             if state.village.tools[idx] <= 0:
                 del state.village.tools[idx]
                 tool_broke = True
-        gain = round_half_up(base_yield * (spec.tool_multiplier if used_tool else 1.0))
+        gain = round_half_up(base_yield * (spec.tool_multiplier if used_tool else 1.0) * work_multiplier)
         before = store.get(spec.resource, 0)
         store[spec.resource] = before + gain
-        outcome.update(resource=spec.resource, amount=gain, skill=skill, tool_used=used_tool)
+        outcome.update(resource=spec.resource, amount=gain, skill=skill, tool_used=used_tool, work_multiplier=round(work_multiplier, 4))
         details.append(
             ("store_changed", {"resource": spec.resource, "delta": gain, "before": before, "after": before + gain, "reason": action.name})
         )
@@ -227,6 +235,9 @@ def apply_action(
         missing = _missing_requirements(state, actor, spec)
         if missing is not None:
             outcome.update(ok=False, reason=missing)
+        elif target_v.wounds <= 0:
+            # Herbs mend wounds only; health lost to hunger or cold is cured by food and rest (D-030).
+            outcome.update(ok=False, reason=f"{target_v.name} has no wounds to treat (herbs do not cure hunger or cold)")
         else:
             for resource, amount in spec.costs.items():
                 before = store[resource]
@@ -236,10 +247,14 @@ def apply_action(
                 )
             skill = actor.skills.get(spec.skill, 0) if spec.skill else 0
             healing = round_half_up(spec.base + spec.per_skill * skill)
+            restorable = max(0, min(healing, target_v.wounds, 100 - target_v.health))
             before_health = target_v.health
-            target_v.health = min(100, before_health + healing)
-            delta = target_v.health - before_health
-            outcome.update(target=target_v.id, target_name=target_v.name, healed=delta, health=target_v.health)
+            target_v.health = before_health + restorable
+            target_v.wounds -= restorable
+            delta = restorable
+            outcome.update(
+                target=target_v.id, target_name=target_v.name, healed=delta, health=target_v.health, wounds_left=target_v.wounds
+            )
             details.append(
                 ("health_changed", {"villager": target_v.id, "name": target_v.name, "delta": delta, "health": target_v.health, "reason": "healed"})
             )

@@ -38,17 +38,26 @@
 - Mock token counts are estimates (`len//4`) and flagged `estimated: true` in `llm.jsonl`; never mix them into cost estimates.
 - `inactive_professions={...}` makes those villagers rest every turn — used by scenario tests (smith idle, healer idle).
 
-## Balance observations (M1 mock scenarios, seed 42, 30 days)
-- Partial feeding is "full shares only" (`k = available × alive // need` villagers eat, a share costs `need / alive`).
-  A villager fed fraction f of nights drifts toward starvation only when `f < 35 / (40 + 35) ≈ 0.47`.
-  A village that covers ~2/3 of its need every night therefore coasts at 0 food without starving
-  (smith idle: supply 18 vs need 24 → 4 of 6 fed nightly → hunger stays 0, outcome `survived`).
-  Only a shortfall beyond half the need is lethal (famine: 6 vs 24 → collapse).
-- `rest` gives +5 health per turn (3 turns = +15/day when idle), which offsets gentle starvation damage (5/night)
-  and normal starvation damage (15/night) — a fully idle village under `normal` starves only via migration.
-- Injury rate ≈ 0.3/day at the default preset (10 physical actions × 3 %); the healer's 10 heals ≈ 150 health/month.
-- Known oddity: with the default preset a lone farmer left after everyone else leaves can subsist at 3 food/day
-  vs a need of 4 (fed 3 nights of 4 thanks to carry-over) — famine ends `completed`/`collapsed` with one survivor.
+## Balance observations (after the D-030 rebalance; mock provider, seeds 42–61, 30 days)
+- `python scripts/balance_report.py --seeds 20` (seeds 42..61): all working → 20/20 survived, 6.0 alive, end food 19,
+  wood 46, tools 3; 0/20 harmed in the first 10 days (2/20 show a late one-off "health deficit ≥ 30" day when two
+  injuries coincide). farming / woodcutting / smithing idle → 20/20 collapsed (median first harm day 2).
+  healing idle → 20/20 harmed ≤ 10 days (median 2.5; several seeds lose villagers later). foraging idle → 20/20
+  harmed ≤ 10 days (median 7; the herb jar runs dry around day 4).
+- Food equilibrium: two tooled farmers 30/day vs need 24, spoilage 25 %/night → stock settles at ≈ 6 × 0.75 / 0.25 ≈ 18–19.
+  Wood: 15/day produced, 12 burned as firewood, ~2.25 in tool handles → +0.75/day, ends ~46.
+- Hunger: fed −25, unfed +50 → a villager fed less than 2/3 of nights drifts; harm starts at hunger 50 (−5/night),
+  starvation at 100 (−15). With `roll_order` sharing the same tail (v06, v05, …) is unfed every night, so hunger,
+  harm, weakness (work output ×(1 − hunger/100)), starvation, migration (4 hungry nights at 100) and death accumulate.
+- `equal` sharing with a 17 % shortfall (consumption ×1.5) still has no lasting hunger effect (delta ≈ −13/night);
+  it only bites below ~2/3 supply. `random` (the old rotation) lets a 90 %-fed village live forever → kept only for comparison.
+- Healer: injuries are wounds (12 % per physical action, ≈ 1.2/day at default); herbs mend wounds only. Without a healer
+  (or without a forager → empty herb jar) wounds heal at +3/night (fed, hunger 0), so health erodes to 60–90 and
+  low-health villagers (< 40) rest, cutting output (downward spiral).
+- Seed 15 evidence: consumption ×1.5 → unfed from day 5, harm day 5, starvation day 6, first departure day 9,
+  collapsed (2 alive); ×2.0 → collapsed day 19, all 6 gone; ×1.75 (sustained ~40 % shortage) → collapsed 20/20,
+  first death/departure day 7.
+- `food empty` counts as harm only from day 2 (day 1 may legitimately end at 0 after eating everything).
 
 ## Open questions
 None blocking M1. Deferred: 2D view technology (D-022, decide at M5 start). For M2: whether `deepseek-v4.1-flash` accepts `reasoning_effort` (handled with a 400 fallback) and the real token cost per call (measure in the M2.7 smoke run).

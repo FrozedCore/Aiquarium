@@ -77,7 +77,7 @@ class RunCommandTests(CliTestCase):
     def test_quick_quiet_run(self):
         run_dir, out, _ = self.run_once("--days", "1", "--quiet")
         self.assertIn("Aiquarium run | preset default | seed 42 | provider mock (mock-rule-v1) | 6 villagers, 1 days, 3 turns/day", out)
-        self.assertIn("Result: completed | outcome: prosperous | days completed: 1/1 | alive: 6/6 | dead: 0 | left: 0", out)
+        self.assertIn("Result: completed | outcome: survived | days completed: 1/1 | alive: 6/6 | dead: 0 | left: 0", out)
         self.assertIn("--- Usage report ---", out)
         self.assertIn("budget caps: requests", out)
         self.assertIn("Replay:  python -m aiquarium replay", out)
@@ -169,7 +169,7 @@ class ReplayCommandTests(CliTestCase):
         code, out, err = run_cli(["replay", run_id, "--quiet"])
         self.assertEqual(code, 0, msg=out + err)
         self.assertIn("REPLAY OK", out)
-        self.assertIn("Replayed result: completed | outcome: prosperous | days completed: 1", out)
+        self.assertIn("Replayed result: completed | outcome: survived | days completed: 1", out)
         self.assertNotIn("--- Day 1 ---", out)
 
         code, out, _ = run_cli(["replay", run_id])
@@ -200,7 +200,7 @@ class ReplayCommandTests(CliTestCase):
 
 class CustomSetupCliTests(CliTestCase):
     def test_custom_setup_saves_preset_and_runs_it(self):
-        answers = [""] * 30 + ["y", "cli_custom"]
+        answers = [""] * 35 + ["y", "cli_custom"]
         code, out, err = run_cli(["run", "--custom", "--days", "1", "--quiet"], answers=answers)
         self.assertEqual(code, 0, msg=err)
         saved = self.cwd / "presets" / "cli_custom.toml"
@@ -211,7 +211,7 @@ class CustomSetupCliTests(CliTestCase):
         self.assertIn("Result: completed", out)
 
     def test_custom_setup_without_saving(self):
-        code, out, err = run_cli(["run", "--custom", "--days", "1", "--quiet"], answers=[""] * 31)
+        code, out, err = run_cli(["run", "--custom", "--days", "1", "--quiet"], answers=[""] * 36)
         self.assertEqual(code, 0, msg=err)
         self.assertFalse((self.cwd / "presets").exists())
         self.assertNotIn("Saved preset:", out)

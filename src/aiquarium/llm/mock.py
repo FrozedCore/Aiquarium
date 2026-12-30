@@ -19,8 +19,7 @@ from aiquarium.llm.base import LLMRequest, LLMResponse
 MODEL_NAME = "mock-rule-v1"
 
 LOW_HEALTH = 40  # below this, a villager rests
-HEAL_THRESHOLD = 90  # a healer treats anyone below this health
-FOOD_EMERGENCY_DAYS = 2.0  # help produce food when the store has less than this many days of need
+FOOD_EMERGENCY_DAYS = 0.5  # help produce food when the store holds less than this share of one day's need
 STOCK_PLENTY = 10  # stop producing a healing-cost resource once the store holds this many
 
 
@@ -113,20 +112,22 @@ def decide(view: dict[str, Any], inactive: frozenset[str] = frozenset()) -> dict
     if v["health"] < LOW_HEALTH:
         return rest()
 
-    # 2. Food is short: help produce food if I am able to.
+    # 2. Food is short: help produce food if I am able to. Anyone can forage a little;
+    #    a farmer farms. In a real emergency idle professions pitch in (D-030).
     if store.get(food_res, 0) < FOOD_EMERGENCY_DAYS * need:
         food_action = best_produce(food_res)
         if food_action:
             return act(food_action)
 
-    # 3. Healer duty: treat the weakest patient, or gather the herb the treatment needs.
+    # 3. Healer duty: treat the villager with the most wounds (herbs mend wounds only),
+    #    or gather the herb the treatment needs.
     if heal_entry is not None:
         heal_name, heal_spec = heal_entry
         if skills.get(heal_spec["skill"], 0) >= heal_spec["min_skill"]:
-            patients = [w for w in alive if w["health"] < HEAL_THRESHOLD]
+            patients = [w for w in alive if w.get("wounds", 0) > 0]
             if patients:
                 if _can_afford(store, heal_spec["costs"]):
-                    target = min(patients, key=lambda w: (w["health"], w["id"]))
+                    target = min(patients, key=lambda w: (-w["wounds"], w["health"], w["id"]))
                     return act(heal_name, {"target": target["id"]})
                 for cost_res in heal_spec["costs"]:
                     gather = best_produce(cost_res)

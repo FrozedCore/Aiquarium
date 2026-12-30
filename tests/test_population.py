@@ -118,19 +118,19 @@ class CreateWorldTests(unittest.TestCase):
 
     def test_starting_resources_follow_preset_and_multiplier(self):
         default = create_world(load_preset("default"))
-        self.assertEqual(default.village.store, {"food": 54, "wood": 24, "herbs": 12})
+        self.assertEqual(default.village.store, {"food": 30, "wood": 24, "herbs": 8})
         self.assertEqual(default.village.tools, [8, 8])
 
         gentle = create_world(load_preset("gentle"))
-        self.assertEqual(gentle.village.store, {"food": 81, "wood": 36, "herbs": 18})
+        self.assertEqual(gentle.village.store, {"food": 45, "wood": 36, "herbs": 12})
         self.assertEqual(gentle.village.tools, [8, 8, 8])
 
         harsh = create_world(load_preset("harsh"))
-        self.assertEqual(harsh.village.store, {"food": 41, "wood": 18, "herbs": 9})
+        self.assertEqual(harsh.village.store, {"food": 23, "wood": 18, "herbs": 6})  # 22.5 rounds half up
         self.assertEqual(harsh.village.tools, [8, 8])
 
         famine = create_world(load_preset("famine"))
-        self.assertEqual(famine.village.store, {"food": 27, "wood": 12, "herbs": 6})
+        self.assertEqual(famine.village.store, {"food": 15, "wood": 12, "herbs": 4})
         self.assertEqual(famine.village.tools, [8])
 
     def test_positive_starting_tools_never_round_to_zero(self):
