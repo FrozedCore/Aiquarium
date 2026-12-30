@@ -85,9 +85,10 @@ class ShippedPresetsTests(unittest.TestCase):
         self.assertEqual(harsh.difficulty.starting_resources_multiplier, 0.75)
 
         famine = load_preset("famine")
-        self.assertEqual(famine.difficulty.food_consumption_multiplier, 1.5)
         self.assertEqual(famine.difficulty.migration_hungry_days, 3)
         self.assertEqual(famine.difficulty.starting_resources_multiplier, 0.5)
+        self.assertEqual(famine.actions["farm"].per_skill, 0.25)  # blighted harvest
+        self.assertEqual(famine.actions["farm"].tool_multiplier, 1.0)
 
         self.assertEqual(load_preset("small_band").population.count, 4)
         self.assertEqual(load_preset("small_band").run.days, 20)

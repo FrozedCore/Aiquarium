@@ -1,5 +1,5 @@
 name = "famine"
-description = "A starving start: half the starting store, consumption x1.5, starvation 20, migration after 3 hungry nights."
+description = "A blighted harvest: farming yields 1 food per action (a quarter of normal), half the starting store, starvation 20, migration after 3 hungry nights."
 
 [run]
 days = 30
@@ -29,7 +29,7 @@ health_recovery_when_rested = 5
 [difficulty]
 death_enabled = true
 health_floor = 0
-food_consumption_multiplier = 1.5
+food_consumption_multiplier = 1.0
 starvation_damage = 20
 migration_hungry_days = 3
 crisis_chance_per_day = 0.15
@@ -41,8 +41,8 @@ kind = "produce"
 skill = "farming"
 resource = "food"
 base = 0.0
-per_skill = 1.0
-tool_multiplier = 1.5
+per_skill = 0.25
+tool_multiplier = 1.0
 injury_chance = 0.03
 
 [actions.gather_wood]

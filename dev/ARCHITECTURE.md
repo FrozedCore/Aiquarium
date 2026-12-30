@@ -170,7 +170,7 @@ description = "The baseline village."
 **Profession assignment** (`world/population.py`, parameters from the preset): professions are handed out round-robin to villagers 0..count−1 (so with count < len(professions) the first villagers get a second profession); villagers beyond `len(professions)` take professions from `repeat_order` (cycling). The first profession a villager receives gets `primary_skill`, a second one `secondary_skill`, everything else 0.
 
 **Night resolution** (`world/rules.py`, values from the preset), after the last turn of the day:
-1. `need = max(1, ceil(alive × food_per_person × food_consumption_multiplier))`. If `store[food_resource] ≥ need`: deduct, everyone fed. Else villagers eat in `derive_rng(seed, "night-meal", day)` order until the store is empty; the rest are unfed.
+1. `need = max(1, ceil(alive × food_per_person × food_consumption_multiplier))`; one person's share costs `need / alive` units. If `store[food_resource] ≥ need`: deduct `need`, everyone is fed. Else only full shares are handed out, in `derive_rng(seed, "night-meal", day)` order: `k = min(alive, available × alive // need)` villagers are fed at a cost of `ceil(k × need / alive)` units; leftovers stay in the store. The rest are unfed. (A villager fed fraction f of nights drifts full when `f < hunger_unfed_penalty / (fed_recovery + unfed_penalty)` = 35/75 ≈ 0.47; a small shortfall is survived, a large one is not.)
 2. Hunger: fed → `hunger = max(0, hunger − hunger_fed_recovery)`; unfed → `hunger = min(100, hunger + hunger_unfed_penalty)`.
 3. Health: fed and `hunger == 0` and `health < 100` → + `health_recovery_when_rested` (cap 100). `hunger == 100` → damage `starvation_damage` via `apply_damage()` (cause `starvation`).
 4. Migration: `hungry_days` += 1 if the night ends at hunger ≥ 100, else 0; at `migration_hungry_days` (if > 0) the villager leaves at dawn (reason `hunger`).
@@ -180,7 +180,7 @@ description = "The baseline village."
 
 **Starting world**: `store = round_half_up(starting_store × starting_resources_multiplier)`, `tools = [tool_durability] × (round_half_up(starting_tools × multiplier), at least 1 if starting_tools > 0)`. `round_half_up(x) = floor(x + 0.5)`.
 
-**Shipped presets** (`presets/`): `default` (D-024 numbers) · `gentle` (no death, floor 10, consumption ×0.5, no migration, no crises, start ×1.5) · `harsh` (consumption ×1.25, starvation 25, migration 2 nights, crisis 0.20, severity ×1.5, start ×0.75) · `famine` (consumption ×1.5, starvation 20, migration 3, start ×0.5, crisis 0.15) · `small_band` (population 4, 20 days) · `crowded` (population 12).
+**Shipped presets** (`presets/`): `default` (D-024 numbers) · `gentle` (no death, floor 10, consumption ×0.5, no migration, no crises, start ×1.5) · `harsh` (consumption ×1.25, starvation 25, migration 2 nights, crisis 0.20, severity ×1.5, start ×0.75) · `famine` (blighted harvest: `farm` per_skill 0.25 → 1 food per action, starvation 20, migration 3 nights, start ×0.5, crisis 0.15) · `small_band` (population 4, 20 days) · `crowded` (population 12).
 
 **Custom setup** (`setup_wizard.py`, `python -m aiquarium run --custom`): prompts start from a base preset (default `default`), validate each answer, then offer to save the result to `presets/<name>.toml` (refusing to overwrite a file without confirmation) before the run starts. The wizard is pure input/output functions with injected `ask`/`say` callables, so tests drive it with scripted answers.
 

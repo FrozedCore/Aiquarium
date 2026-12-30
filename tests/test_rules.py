@@ -25,7 +25,7 @@ class DailyNeedTests(unittest.TestCase):
     def test_difficulty_multipliers(self):
         self.assertEqual(daily_need(6, load_preset("gentle")), 12)  # ceil(6*4*0.5)
         self.assertEqual(daily_need(6, load_preset("harsh")), 30)  # ceil(6*4*1.25)
-        self.assertEqual(daily_need(6, load_preset("famine")), 36)  # ceil(6*4*1.5)
+        self.assertEqual(daily_need(6, load_preset("famine")), 24)  # famine bites through yields, not consumption
 
     def test_fractional_settings_round_up_and_never_drop_below_one(self):
         preset = load_preset("default")
@@ -95,18 +95,28 @@ class NightResolutionTests(unittest.TestCase):
         self.assertTrue(all(v.health == 100 for v in self.state.villagers))
         self.assertEqual(types(events), ["night_resolved"])
 
-    def test_partial_feed_is_seeded_and_deterministic(self):
+    def test_partial_feed_gives_full_shares_in_seeded_order(self):
+        # share = need/alive = 24/6 = 4 units. 14 units cover 3 villagers (12 units); 2 stay in store.
         feeds = []
         for _ in range(2):
             state = create_world(self.preset, seed=SEED)
-            state.village.store["food"] = 2
+            state.village.store["food"] = 14
             events = night_resolution(state, self.preset, day=1)
             p = events[0].payload
-            self.assertEqual((p["need"], p["food_used"], len(p["fed"]), len(p["unfed"])), (24, 2, 2, 4))
-            self.assertEqual(state.village.store["food"], 0)
+            self.assertEqual((p["need"], p["food_used"], len(p["fed"]), len(p["unfed"])), (24, 12, 3, 3))
+            self.assertEqual(state.village.store["food"], 2)
             feeds.append(p["fed"])
         self.assertEqual(feeds[0], feeds[1])
         self.assertEqual(sorted(feeds[0]), sorted(set(feeds[0])))
+
+    def test_food_below_one_share_feeds_nobody_and_stays_in_store(self):
+        # 3 units < one share (4): nobody eats, the 3 units stay in the store for tomorrow.
+        self.state.village.store["food"] = 3
+        events = night_resolution(self.state, self.preset, day=1)
+        p = events[0].payload
+        self.assertEqual((p["food_used"], p["fed"], len(p["unfed"])), (0, [], 6))
+        self.assertEqual(self.state.village.store["food"], 3)
+        self.assertTrue(all(v.hunger == 35 for v in self.state.villagers))
 
     def test_starvation_damage_and_counter(self):
         v = self.state.villagers[0]

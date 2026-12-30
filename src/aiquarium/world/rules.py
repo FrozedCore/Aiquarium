@@ -43,16 +43,21 @@ def night_resolution(state: WorldState, preset: Preset, day: int) -> list[Event]
     need = daily_need(len(living), preset)
     available = state.village.store.get(food_res, 0)
 
-    if available >= need:
-        food_used = need
+    if available >= need or not living:
+        food_used = need if living else 0
         fed_ids = {v.id for v in living}
-        state.village.store[food_res] = available - need
+        state.village.store[food_res] = max(0, available - food_used)
     else:
-        food_used = available
+        # Not enough for everyone: full shares go to as many villagers as the store can cover,
+        # in seeded order. A share costs need / alive food units.
+        alive_n = len(living)
+        k = min(alive_n, (available * alive_n) // need)  # villagers that fit a full share
+        cost = (k * need + alive_n - 1) // alive_n if k > 0 else 0  # ceil(k * need / alive), <= available
         order = [v.id for v in living]
         derive_rng(state.seed, "night-meal", day).shuffle(order)
-        fed_ids = set(order[:available])  # one food unit feeds one villager
-        state.village.store[food_res] = 0
+        fed_ids = set(order[:k])
+        food_used = cost
+        state.village.store[food_res] = available - cost
     fed = [v.id for v in living if v.id in fed_ids]
     unfed = [v.id for v in living if v.id not in fed_ids]
 
