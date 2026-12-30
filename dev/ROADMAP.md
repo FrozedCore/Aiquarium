@@ -23,7 +23,7 @@ mock provider, engine loop, run log, replay provider, terminal UI, CLI `run`/`re
 - [x] 1.8 `ui/terminal.py` + `cli.py` (`run`, `replay`, `presets`) + `setup_wizard.py`: readable village log, `--quiet`, final usage report; `run --custom` interactive wizard with "save as preset"; `--preset`, `--seed`, `--days`, `--population` overrides. Tests (CLI + scripted wizard).
 - [x] 1.9 Balance pass: run the scenario suite, tune `presets/*.toml`, keep tests green. Scenario tests: `default` 30 days → prosperous; smith idle → no tools crafted, tools and food fall to 0, outcome drops to survived; healer idle → 0 heals, injuries recover only by nightly rest; `gentle` + total scarcity → nobody dies or leaves, health never below the floor; `famine` → collapsed with departures; core imports no `ui`.
 - [x] 1.10 Chronicler, code-built facts (D-029): `aiquarium/chronicler.py` — observer-only `Chronicler`, `compute_day_facts` / `render_day_summary` (Turkish default, English), `runs/<id>/summaries/day_NN.md`, terminal `day_summary`, `[chronicler] enabled/language/model` config, `run --no-chronicler` / `--language`, `summarize` command for saved logs; theft/gift/trade categories reserved for M3 events. Tests.
-- [ ] 1.11 M1 acceptance run recorded in `dev/STATE.md`; all checkboxes ticked.
+- [x] 1.11 M1 acceptance run recorded in `dev/STATE.md`; all checkboxes ticked (run 20261230-165404-42-mock: prosperous, 6/6 alive, 540 requests, replay OK, 278 tests).
 
 **Command to see it working:**
 `python -m aiquarium run --provider mock --days 30`

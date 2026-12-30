@@ -1,29 +1,38 @@
 # State
 
 **Updated:** 2026-12-30
-**Phase:** M1 in progress — building the M1 code step by step.
+**Phase:** M1 complete and accepted. M2 not started (stopped at the end of M1, as instructed).
 
 ## Current task
-M1: world engine with rule-based mock villagers, data-driven presets + custom setup wizard, run log + replay,
-terminal UI, CLI, tests, balance pass.
+None open. On the user's go-ahead, start M2. The first real EVREN smoke run (M2.7) needs the user's approval first (costs credits).
 
 ## What works
-- Docs recorded for D-023 – D-027. GitHub: `FrozedCore/Aiquarium` (public), git author `FrozedCore <246857649+FrozedCore@users.noreply.github.com>`, repo-local config.
-- M1.1 scaffold: `pyproject.toml` (editable install done: `pip install -e . --no-build-isolation`), `src/aiquarium/{__init__,__main__,cli}.py`, `config.toml`, `.env.example`, `tests/support.py`, `tests/test_scaffold.py`. `python -m aiquarium --help` works; 3 tests pass.
-- M1.2: `config.py` (LLMConfig/BudgetConfig/Config, strict TOML load, validation, `resolve_budget` auto caps) and `rng.py` (`derive_rng`). 19 tests pass.
-- M1.3: `presets.py` (strict TOML load, validation, TOML dump round trip, list/load/save, to/from dict) + `presets/{default,gentle,harsh,famine,small_band,crowded}.toml`. 38 tests pass.
-- M1.4: `world/model.py` (dataclasses, round_half_up) + `world/population.py` (profession assignment, names, personalities, create_world). 51 tests pass.
-- M1.5: `sim/events.py`, `world/rules.py` (daily need, damage, night resolution, outcome rules), `world/actions.py` (extract_json, validate_action, apply_action for produce/craft_tool/heal/rest/talk/idle, tool wear, injury). 111 tests pass.
-- M1.6: `llm/base.py` (protocol, LLMRequest/Response), `llm/budget.py` (UsageTracker, BudgetExceeded, tracker_for_run), `llm/mock.py` (deterministic policy, `inactive_professions` hook), `agents/prompt.py` (policy view + placeholder request). 136 tests pass.
-- M1.7: `llm/parsing.py` (choose_action: 1 schema retry then `rest`), `llm/replay.py` (request hashes, integrity check), `sim/runlog.py`, `sim/engine.py`, `sim/replay.py`. Fixed partial-meal rule (full shares only). Famine preset reworked as blighted harvest (farm per_skill 0.25). 177 tests pass.
-- M1.8: `ui/terminal.py` (village log, quiet mode, usage report), `setup_wizard.py` (31 prompts, validation, save/overwrite), `cli.py` (`run`, `replay`, `presets`, `--custom`, overrides). 218 tests pass.
-- M1.9: `tests/test_scenarios.py` (baseline prosperous; smith idle -> food/tools 0, survived; healer idle -> 0 heals; gentle + total scarcity -> no deaths, floor held; famine -> collapsed) + `tests/test_core_independence.py`. 228 tests pass.
-- D-028 awareness option: `[llm] awareness = "unaware" | "aware"` (config.toml, CLI `--awareness`), `system_prompt(name, awareness)` in `agents/prompt.py` (PROMPT_VERSION m1-prompt-2), stored in `meta.json` under `llm.awareness`, read back by replay; `tests/test_prompt.py` + config/engine/replay/CLI tests. 243 tests pass.
-- D-029 chronicler, M1 slice (code-built facts): `chronicler.py` (`compute_day_facts`, `render_day_summary`, `Chronicler`), `[chronicler] enabled/language/model` (default `tr`), `runs/<id>/summaries/day_NN.md`, terminal `day_summary` via `print_safe` (ASCII fold on non-UTF-8 pipes), CLI `--no-chronicler`, `--language`, `summarize <run>`; observer-only invariant tested (same seed with/without chronicler -> identical events and llm.jsonl; core never imports it). 278 tests pass.
-- Event log lines are ASCII-only; the Turkish chronicler summary is folded to ASCII on non-UTF-8 pipes (`print_safe`) and stays UTF-8 in `summaries/*.md`.
+- Repo: `github.com/FrozedCore/Aiquarium` (public). Author `FrozedCore <246857649+FrozedCore@users.noreply.github.com>`. `gh` is NOT installed; identity came from Git Credential Manager (`git credential-manager github list`), verified via the public GitHub API; the repo was created public through the API. If `gh` is wanted: `winget install --id GitHub.cli` then `gh auth login`.
+- Decisions D-023 – D-029 recorded (budget auto caps, data-driven presets + wizard, `aiquarium` name, GitHub workflow, EVREN details, awareness, chronicler).
+- M1 code, 278 tests green (`python -m unittest discover -s tests -v`):
+  - `config.py` runtime config: `[llm]` provider/base_url/model/temperature/max_tokens/reasoning_effort/request_delay_s/timeouts/retries/`awareness`; `[budget]` auto caps; `[chronicler]` enabled/language/model; `[run]` preset/runs_dir.
+  - `presets.py` + `presets/{default,gentle,harsh,famine,small_band,crowded}.toml`: whole game setup as data (run, population, world, night, difficulty, actions, ending); strict load, validation, TOML dump round trip, save/list.
+  - `setup_wizard.py`: `run --custom` (31 prompts, validation, save as `presets/<name>.toml`, overwrite check).
+  - `world/`: model, population (profession assignment 3–12, names, personalities), actions (extract_json, validate_action, apply_action for produce/craft_tool/heal/rest/talk/idle; automatic tool use, injury), rules (daily need, full-share partial meals, night resolution, damage/death/migration, evaluate_outcome).
+  - `llm/`: base protocol, parsing (1 schema retry → `rest`), mock policy (`inactive_professions` hook), replay (request hashes + recording integrity), budget tracker (auto caps scale with run).
+  - `agents/prompt.py`: policy view + system prompts for `awareness` unaware/aware (JSON contract in both; PROMPT_VERSION m1-prompt-2).
+  - `sim/`: engine (seeded turn order, events, artifacts `meta.json`/`events.jsonl`/`llm.jsonl`/`usage.json`, summaries `day_NN.md`), runlog, replay (offline, verifies events + hashes, uses recorded budget caps).
+  - `chronicler.py` (D-029 M1 slice): observer-only code-built facts, Turkish default / English, event-id citations; theft/gift/trade slots reserved for M3.
+  - `ui/terminal.py`: village log, quiet mode, usage report, `day_summary` + `print_safe` (ASCII fold on non-UTF-8 pipes; UTF-8 files).
+  - `cli.py`: `run` (--preset/--provider/--seed/--days/--population/--custom/--quiet/--awareness/--no-chronicler/--language/--config), `replay`, `summarize`, `presets`.
+
+## M1 acceptance run (2026-12-30, recorded)
+- `python -m aiquarium run --provider mock --days 30` → run `runs/20261230-165404-42-mock` (seed 42, default preset, awareness unaware, chronicler tr):
+  `Result: completed | outcome: prosperous | days completed: 30/30 | alive: 6/6 | dead: 0 | left: 0`; store food 234, wood 406, herbs 11, tools 3.
+  Usage: 540 requests (= 6 villagers × 3 turns × 30 days), 57 526 + 2 484 = 60 010 estimated tokens; caps 2210 requests / 4 320 000 tokens, not exhausted.
+  Artifacts: 1135 events, 540 llm records, 30 summaries (`day_01.md` … `day_30.md`).
+- `python -m aiquarium replay 20261230-165404-42-mock --quiet` → `REPLAY OK (1135 events, 540 recorded calls, no API calls)`.
+- `python -m aiquarium summarize 20261230-165404-42-mock --no-write --language en` rebuilds the chronicle from `events.jsonl` alone.
+- `python -m aiquarium presets` lists the six presets.
 
 ## What is broken / gaps
-- `gh` is not installed; identity came from Git Credential Manager (`FrozedCore`), verified via the public GitHub API. Repo was created public via the GitHub API.
+- EVREN provider is M2 (`run --provider evren` exits 2 with "arrives in M2"); no live API call has been made.
+- Mock-policy balance quirks are documented in `dev/NOTES.md` (partial feeding: a 2/3-fed village coasts at 0 food; smith idle → `survived`, not collapse).
 
 ## Exact next step
-M1.11: run the M1 acceptance commands (`python -m aiquarium run --provider mock --days 30`, replay, presets, summarize), record results, tick ROADMAP M1, final commit and summary.
+M2.1 on the user's go-ahead: real prompt builder in `agents/prompt.py` (neutral rules + action catalogue generated from the preset, both awareness framings, snapshot tests), then `llm/evren.py` per D-027, `.env` loader, `quota`, stub-HTTP tests; ask the user before the first paid smoke run.
