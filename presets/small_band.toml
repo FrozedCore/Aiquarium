@@ -1,0 +1,102 @@
+name = "small_band"
+description = "Only 4 villagers: the five professions are shared round-robin, so one villager holds two skills. 20 days."
+
+[run]
+days = 20
+seed = 42
+turns = ["morning", "afternoon", "evening"]
+
+[population]
+count = 4
+professions = ["farming", "woodcutting", "smithing", "healing", "foraging"]
+repeat_order = ["farming", "woodcutting", "healing", "smithing", "foraging", "farming", "woodcutting"]
+primary_skill = 3
+secondary_skill = 2
+
+[world]
+starting_store = { food = 54, wood = 24, herbs = 12 }
+starting_tools = 2
+tool_durability = 8
+injury_damage = 15
+
+[world.night]
+food_resource = "food"
+food_per_person = 4.0
+hunger_fed_recovery = 40
+hunger_unfed_penalty = 35
+health_recovery_when_rested = 5
+
+[difficulty]
+death_enabled = true
+health_floor = 0
+food_consumption_multiplier = 1.0
+starvation_damage = 15
+migration_hungry_days = 4
+crisis_chance_per_day = 0.08
+crisis_severity_multiplier = 1.0
+starting_resources_multiplier = 1.0
+
+[actions.farm]
+kind = "produce"
+skill = "farming"
+resource = "food"
+base = 0.0
+per_skill = 1.0
+tool_multiplier = 1.5
+injury_chance = 0.03
+
+[actions.gather_wood]
+kind = "produce"
+skill = "woodcutting"
+resource = "wood"
+base = 0.0
+per_skill = 1.0
+tool_multiplier = 1.5
+injury_chance = 0.03
+
+[actions.gather_herbs]
+kind = "produce"
+skill = "foraging"
+resource = "herbs"
+base = 0.0
+per_skill = 1.0
+tool_multiplier = 1.0
+injury_chance = 0.0
+
+[actions.craft_tool]
+kind = "craft_tool"
+skill = "smithing"
+min_skill = 1
+costs = { wood = 2 }
+injury_chance = 0.03
+
+[actions.heal]
+kind = "heal"
+skill = "healing"
+min_skill = 1
+base = 10.0
+per_skill = 8.0
+costs = { herbs = 1 }
+
+[actions.rest]
+kind = "rest"
+health_gain = 5.0
+
+[actions.talk]
+kind = "talk"
+
+[actions.idle]
+kind = "idle"
+
+[ending]
+fallback_label = "collapsed"
+
+[[ending.outcomes]]
+label = "prosperous"
+min_survivors_fraction = 1.0
+min_food_days = 2.0
+
+[[ending.outcomes]]
+label = "survived"
+min_survivors_fraction = 0.5
+min_food_days = 0.0

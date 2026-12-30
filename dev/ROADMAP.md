@@ -13,9 +13,9 @@ that shows it working. Commands exist only once their milestone is built.
 Build: config + presets (+ preset files) + custom setup wizard, world model, population, actions, rules,
 mock provider, engine loop, run log, replay provider, terminal UI, CLI `run`/`replay`/`presets`, tests, balance pass.
 
-- [ ] 1.1 Scaffold: `pyproject.toml`, `src/aiquarium/` (package + `__main__` + `--help`), `config.toml`, `.env.example`, `python -m aiquarium --help` works.
-- [ ] 1.2 `config.py` + `rng.py`: runtime config (LLM, pacing, budget caps, preset name, runs dir), `resolve_budget` "auto" defaults (D-023), `derive_rng`. Tests.
-- [ ] 1.3 `presets.py` + `presets/*.toml`: Preset dataclasses, strict TOML load, validation (population 3–12, action kinds, costs vs starting store, ending rules), TOML dump with round trip, `list_presets`, `load_preset(name|path)`, `save_preset`. Six shipped presets: `default`, `gentle`, `harsh`, `famine`, `small_band`, `crowded`. Tests.
+- [x] 1.1 Scaffold: `pyproject.toml`, `src/aiquarium/` (package + `__main__` + `--help`), `config.toml`, `.env.example`, `python -m aiquarium --help` works.
+- [x] 1.2 `config.py` + `rng.py`: runtime config (LLM, pacing, budget caps, preset name, runs dir), `resolve_budget` "auto" defaults (D-023), `derive_rng`. Tests.
+- [x] 1.3 `presets.py` + `presets/*.toml`: Preset dataclasses, strict TOML load, validation (population 3–12, action kinds, costs vs starting store, ending rules), TOML dump with round trip, `list_presets`, `load_preset(name|path)`, `save_preset`. Six shipped presets: `default`, `gentle`, `harsh`, `famine`, `small_band`, `crowded`. Tests.
 - [ ] 1.4 `world/model.py` + `world/population.py`: world dataclasses, names, personalities, profession assignment from preset data (D-004/D-024), `create_world()`. Tests for N = 3..12.
 - [ ] 1.5 `world/actions.py` + `world/rules.py`: `extract_json`, `validate_action`, `apply_action` for the data-driven kinds (produce, craft_tool, heal, rest, talk, idle), automatic tool use and breakage, injury roll, `apply_damage`, night resolution (meal, hunger, health, death, migration), `evaluate_outcome`. Tests.
 - [ ] 1.6 `llm/mock.py` + `llm/budget.py` + `llm/base.py`: deterministic priority policy over the policy view (with `inactive_professions` hook for scenarios); usage tracker with generous caps and report. Tests.
