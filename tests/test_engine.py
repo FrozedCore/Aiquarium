@@ -104,7 +104,7 @@ class CompletedRunTests(unittest.TestCase):
             self.assertEqual(meta["preset"], preset_to_dict(preset))
             self.assertEqual(meta["code_version"], __version__)
             self.assertEqual(meta["prompt_version"], PROMPT_VERSION)
-            self.assertEqual(meta["llm"], {"temperature": 0.7, "max_tokens": 300, "schema_retries": 1})
+            self.assertEqual(meta["llm"], {"temperature": 0.7, "max_tokens": 300, "schema_retries": 1, "awareness": "unaware"})
             calls = 6 * 2 * 4  # population * days * (turns + 1)
             self.assertEqual(meta["budget"], {"max_requests": 3 * calls + 50, "max_total_tokens": 6000 * calls})
 
@@ -159,6 +159,31 @@ class CompletedRunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             res = run(short_preset("default", 1), provider=BrokenProvider(), runs_dir=d)
             self.assertEqual(res.reason, "completed")
+
+
+class AwarenessTests(unittest.TestCase):
+    def test_awareness_is_recorded_and_same_seed_mock_runs_are_identical(self):
+        preset = short_preset("default", 1)
+        with tempfile.TemporaryDirectory() as d:
+            unaware = Engine(preset, LLMConfig(awareness="unaware"), BudgetConfig(), MockProvider(), seed=SEED, runs_dir=Path(d) / "u").run()
+            aware = Engine(preset, LLMConfig(awareness="aware"), BudgetConfig(), MockProvider(), seed=SEED, runs_dir=Path(d) / "a").run()
+            mu = json.loads((Path(unaware.run_dir) / "meta.json").read_text(encoding="utf-8"))
+            ma = json.loads((Path(aware.run_dir) / "meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(mu["llm"]["awareness"], "unaware")
+            self.assertEqual(ma["llm"]["awareness"], "aware")
+            # the mock ignores message text, so the same seed gives the same events under both modes
+            self.assertEqual(
+                (Path(unaware.run_dir) / "events.jsonl").read_bytes(),
+                (Path(aware.run_dir) / "events.jsonl").read_bytes(),
+            )
+            # ... while the recorded requests differ only in their system message
+            lu = runlog.read_jsonl(Path(unaware.run_dir) / "llm.jsonl")[0]
+            la = runlog.read_jsonl(Path(aware.run_dir) / "llm.jsonl")[0]
+            self.assertNotEqual(lu["messages"][0]["content"], la["messages"][0]["content"])
+            self.assertEqual(lu["messages"][1]["content"], la["messages"][1]["content"])
+            self.assertIn("simulation", la["messages"][0]["content"].lower())
+            self.assertNotIn("simulation", lu["messages"][0]["content"].lower())
+            self.assertNotEqual(lu["request_hash"], la["request_hash"])
 
 
 class DeterminismTests(unittest.TestCase):

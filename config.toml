@@ -12,6 +12,7 @@ model = "deepseek-v4.1-flash"
 temperature = 0.7
 max_tokens = 300            # cap on the model's reply, per call
 reasoning_effort = "low"    # "low" | "medium" | "high" | "" (empty = do not send the parameter)
+awareness = "unaware"       # "unaware": prompts stay fully in-world | "aware": villagers are told it is a simulation (D-028)
 request_delay_s = 5.0       # pause between consecutive requests (EVREN cooldown)
 request_timeout_s = 30.0
 max_transport_retries = 3   # retries on 429 / 5xx / network errors

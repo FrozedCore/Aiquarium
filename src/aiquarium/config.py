@@ -13,6 +13,7 @@ from typing import Any
 
 PROVIDERS = ("mock", "evren")
 REASONING_EFFORTS = ("", "low", "medium", "high")
+AWARENESS_MODES = ("unaware", "aware")  # D-028: "unaware" keeps prompts fully in-world
 
 
 class ConfigError(ValueError):
@@ -31,6 +32,7 @@ class LLMConfig:
     request_timeout_s: float = 30.0
     max_transport_retries: int = 3
     schema_retries: int = 1
+    awareness: str = "unaware"  # "unaware" | "aware" (D-028)
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ _LLM_KEYS = {
     "request_timeout_s",
     "max_transport_retries",
     "schema_retries",
+    "awareness",
 }
 _BUDGET_KEYS = {"max_requests", "max_total_tokens"}
 
@@ -104,6 +107,8 @@ def validate_config(cfg: Config) -> Config:
         raise ConfigError(f"llm.max_tokens: must be >= 1, got {llm.max_tokens!r}")
     if llm.reasoning_effort not in REASONING_EFFORTS:
         raise ConfigError(f"llm.reasoning_effort: expected one of {REASONING_EFFORTS}, got {llm.reasoning_effort!r}")
+    if llm.awareness not in AWARENESS_MODES:
+        raise ConfigError(f"llm.awareness: expected one of {AWARENESS_MODES}, got {llm.awareness!r}")
     if llm.request_delay_s < 0:
         raise ConfigError(f"llm.request_delay_s: must be >= 0, got {llm.request_delay_s!r}")
     if llm.request_timeout_s <= 0:
@@ -145,7 +150,7 @@ def load_config(path: str | Path | None = None) -> Config:
 
     llm_defaults = LLMConfig()
     llm_kwargs: dict[str, Any] = {}
-    for key in ("provider", "base_url", "model", "reasoning_effort"):
+    for key in ("provider", "base_url", "model", "reasoning_effort", "awareness"):
         if key in llm_t:
             value = llm_t[key]
             if not isinstance(value, str):

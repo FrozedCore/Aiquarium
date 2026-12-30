@@ -222,6 +222,26 @@ class ReplayRunTests(unittest.TestCase):
             rr = replay_run(res.run_dir)
             self.assertFalse(rr.ok)
 
+    def test_replay_of_aware_run_uses_the_recorded_awareness(self):
+        with tempfile.TemporaryDirectory() as d:
+            preset = short_preset("default", 1)
+            res = Engine(preset, LLMConfig(awareness="aware"), BudgetConfig(), MockProvider(), seed=SEED, runs_dir=d).run()
+            meta = json.loads((Path(res.run_dir) / "meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["llm"]["awareness"], "aware")
+            rr = replay_run(res.run_dir)
+            self.assertTrue(rr.ok, msg=rr.message)
+
+    def test_changing_recorded_awareness_breaks_the_replay_hashes(self):
+        with tempfile.TemporaryDirectory() as d:
+            res = record(preset=short_preset("default", 1), runs_dir=d)
+            meta_path = Path(res.run_dir) / "meta.json"
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["llm"]["awareness"] = "aware"  # the recording was made with "unaware"
+            meta_path.write_text(json.dumps(meta), encoding="utf-8")
+            rr = replay_run(res.run_dir)
+            self.assertFalse(rr.ok)
+            self.assertIn("differs from the recording", rr.message)
+
     def test_replay_of_famine_run_with_departures(self):
         with tempfile.TemporaryDirectory() as d:
             res = record(preset=load_preset("famine"), runs_dir=d)

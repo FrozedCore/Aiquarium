@@ -244,3 +244,15 @@ Never edit an old decision silently. To change one, add a new entry that superse
   - `[llm] reasoning_effort = "low"` is configurable and sent only when non-empty; if the endpoint rejects the parameter with a 400, M2 drops it and retries once without it.
   - First real use (M2 smoke run): confirm the endpoint with `GET {base_url}/models` before the first completion call.
 - **Rejected:** `X-API-Key` (superseded community information); parallel requests (cooldown risk).
+
+## D-028 — Prompt awareness setting: `awareness = "unaware"` (default) | `"aware"`
+- **Date:** 2026-12-30
+- **Status:** accepted (user instruction, 2026-12-30)
+- **Decision:** New config option `config.toml [llm] awareness` (default `"unaware"`; CLI override `run --awareness unaware|aware` for side-by-side runs). It is a runtime setting, not a preset field.
+  - `"unaware"` — every villager prompt stays fully in-world. No system or user message mentions a simulation, a game, turns, rounds or scores (enforced by tests with a word-boundary list: simulation, game, turn, score, scoring, scenario, roleplay, role-play, model, AI, player, computer, program, virtual). In-world time words such as "Day 1, morning" are fine.
+  - `"aware"` — the system message tells the villager it is a character in an AI simulation (a game run by a computer program) and that the other villagers are driven by AI models.
+  - The JSON action format is still required in both modes: the system message asks for one JSON object `{"action", "params", "say"}` and nothing else. This output contract is interface text, not in-world content.
+  - Only the system message differs between the two modes; the user message and the policy view are identical, so two runs with the same seed differ only by awareness.
+  - The effective value is stored in every run's `meta.json` under `llm.awareness`. Replay reads it from there, so a recorded `aware` run replays with the `aware` prompt and its request hashes still match.
+- **Reason:** User instruction 2026-12-30: compare villager behaviour with and without awareness on the same seed, default `"unaware"` so prompts stay in-world.
+- **Rejected:** making awareness a preset field (it is an experiment knob of the model interface, not a village rule); wording the JSON contract in in-world prose (no clean in-world way to ask for JSON; accepted as interface text).

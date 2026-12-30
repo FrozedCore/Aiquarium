@@ -97,6 +97,7 @@ class Engine:
                     "temperature": self.llm.temperature,
                     "max_tokens": self.llm.max_tokens,
                     "schema_retries": self.llm.schema_retries,
+                    "awareness": self.llm.awareness,  # D-028: lets same-seed runs be compared
                 },
                 "budget": {
                     "max_requests": self.usage.max_requests,
@@ -187,7 +188,14 @@ class Engine:
         preset = self.preset
         villager = state.villager(villager_id)
         request = build_action_request(
-            state, villager, preset, day, turn, max_tokens=self.llm.max_tokens, temperature=self.llm.temperature
+            state,
+            villager,
+            preset,
+            day,
+            turn,
+            max_tokens=self.llm.max_tokens,
+            temperature=self.llm.temperature,
+            awareness=self.llm.awareness,
         )
         events: list[Event] = []
 

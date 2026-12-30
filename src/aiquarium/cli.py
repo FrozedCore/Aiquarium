@@ -35,6 +35,11 @@ def build_parser() -> argparse.ArgumentParser:
     run_p = sub.add_parser("run", help="run a simulation")
     run_p.add_argument("--preset", help="preset name (presets/<name>.toml) or path; default: config.toml [run].preset")
     run_p.add_argument("--provider", choices=("mock", "evren"), help="model provider; default: config.toml [llm].provider")
+    run_p.add_argument(
+        "--awareness",
+        choices=("unaware", "aware"),
+        help="prompt framing: in-world (unaware, default) or told it is a simulation (aware); recorded in the run log (D-028)",
+    )
     run_p.add_argument("--seed", type=int, help="override the preset seed")
     run_p.add_argument("--days", type=int, help="override the preset run length")
     run_p.add_argument("--population", type=int, help=f"override the preset population ({MIN_POPULATION}-{MAX_POPULATION})")
@@ -82,6 +87,8 @@ def _result_text(result: RunResult, preset) -> str:
 
 def cmd_run(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
+    if args.awareness is not None:
+        cfg = replace(cfg, llm=replace(cfg.llm, awareness=args.awareness))
     provider_name = args.provider or cfg.llm.provider
     if provider_name == "evren":
         print("error: the EVREN provider arrives in M2. Use --provider mock for now.", file=sys.stderr)
@@ -113,7 +120,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     provider = MockProvider()
     print(
         f"Aiquarium run | preset {preset.name} | seed {preset.run.seed} | provider mock ({provider.model_name}) | "
-        f"{preset.population.count} villagers, {preset.run.days} days, {len(preset.run.turns)} turns/day"
+        f"{preset.population.count} villagers, {preset.run.days} days, {len(preset.run.turns)} turns/day | "
+        f"awareness {cfg.llm.awareness}"
     )
     ui = TerminalUI(quiet=args.quiet)
     engine = Engine(preset, cfg.llm, cfg.budget, provider, seed=preset.run.seed, runs_dir=cfg.runs_dir, ui=ui)

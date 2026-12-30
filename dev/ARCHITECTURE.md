@@ -259,8 +259,9 @@ Replay (`python -m aiquarium replay <run_id|path>`): read `meta.json`; rebuild t
 
 ## 9. Prompts (`agents/prompt.py`)
 
-- M1: `build_policy_view(state, villager, preset)` → the dict in `request.meta["view"]` (villager, villagers, store, tools, food_resource, daily_need, tool_durability, actions, day, turn, turn_name). Minimal placeholder messages; `PROMPT_VERSION = "m1-placeholder"`.
-- M2: versioned system template (neutral rules + action catalogue generated from the preset + JSON output contract) and user message sections **You / The village / What you remember (M3) / Relationships (M3) / This turn**. `PROMPT_VERSION = sha256(system template)[:12]`, stored in `meta.json`. No sentence may push toward cooperation or conflict.
+- M1: `build_policy_view(state, villager, preset)` → the dict in `request.meta["view"]` (villager, villagers, store, tools, food_resource, daily_need, tool_durability, actions, day, turn, turn_name). Minimal messages: a system message from `system_prompt(name, awareness)` + a one-line user message. `PROMPT_VERSION = "m1-prompt-2"`.
+- **Awareness (D-028, `[llm] awareness`, default `"unaware"`):** `system_prompt()` has two framings. `unaware` stays fully in-world — the prompt never contains simulation, game, turn, round, score, scenario, roleplay, model, AI, player, computer, program or virtual (word-boundary test over every villager of every shipped preset). `aware` says the villager is a character in an AI simulation / game run by a computer program and that other villagers are driven by AI models. The JSON output contract (`{"action", "params", "say"}`) is required in both. Only the system message differs; the user message and policy view are identical, so same-seed runs differ only by awareness. The value is stored in `meta.json` (`llm.awareness`) and read back by replay.
+- M2: versioned system template (neutral rules + action catalogue generated from the preset + JSON output contract, in both awareness framings) and user message sections **You / The village / What you remember (M3) / Relationships (M3) / This turn**. `PROMPT_VERSION = sha256(system template)[:12]`, stored in `meta.json`. No sentence may push toward cooperation or conflict.
 
 ## 10. Memory, perception, speech (M3 sketch — settled at M3 start, D-020/D-021)
 
@@ -296,6 +297,7 @@ Villagers learn only observable signs (dry fields, cold, smoke, coughing), never
 - **Engine**: same-seed runs give byte-identical `events.jsonl`; replay reproduces events with zero provider calls; tampered `llm.jsonl` → `ReplayMismatch`; invalid output → exactly one schema retry then `rest`; budget exhaustion → reason `budget` + usage report; collapse detection.
 - **CLI**: `presets` lists all; `run --provider mock --days 1 --quiet` exits 0 and writes a run dir; `replay` exits 0 on a fresh run; `run --provider evren` exits with the M2 message; wizard with scripted answers returns a modified preset and can save it.
 - **Scenarios** (`test_scenarios.py`): default 30-day mock run → `prosperous`, all alive, food stock grows; the other shipped presets complete (`gentle`/`small_band` prosperous, `harsh`/`crowded` survived); smith idling (mock `inactive_professions={"smithing"}`) → 0 tools crafted, tools and food fall to 0, outcome drops to `survived`; healer idling → 0 heals, injuries recover only through nightly rest; `gentle` + total scarcity (empty store, no tools, zero yields) → nobody dies or leaves and health never drops below the floor 10; the same scarcity with death enabled → `collapsed`; `famine` → `collapsed` with departures.
+- **Prompts** (`test_prompt.py`): unaware prompts contain none of the forbidden meta-words for every villager of every shipped preset; aware prompts say "simulation"; both carry the JSON contract; only the system message differs between modes.
 - **Core independence**: AST scan of `world/`, `agents/`, `llm/`, `sim/` for imports of `aiquarium.ui` / `ui` → none.
 
 ## 14. What exists when

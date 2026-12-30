@@ -112,6 +112,19 @@ class RunCommandTests(CliTestCase):
         self.assertIn("preset gentle", out)
         self.assertIn("outcome: prosperous", out)
 
+    def test_awareness_override_is_recorded_in_meta(self):
+        run_dir, out, _ = self.run_once("--days", "1", "--quiet", "--awareness", "aware")
+        meta = json.loads((run_dir / "meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["llm"]["awareness"], "aware")
+        self.assertIn("awareness aware", out)
+        records = runlog.read_jsonl(run_dir / "llm.jsonl")
+        self.assertIn("simulation", records[0]["messages"][0]["content"].lower())
+
+    def test_invalid_awareness_value_is_rejected_by_the_argument_parser(self):
+        with self.assertRaises(SystemExit) as ctx:
+            run_cli(["run", "--awareness", "curious"])
+        self.assertEqual(ctx.exception.code, 2)
+
     def test_evren_provider_is_refused_until_m2(self):
         code, out, err = run_cli(["run", "--provider", "evren"])
         self.assertEqual(code, 2)

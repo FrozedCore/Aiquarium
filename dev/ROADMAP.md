@@ -40,7 +40,7 @@ mock provider, engine loop, run log, replay provider, terminal UI, CLI `run`/`re
 ## M2 — EVREN integration, JSON actions from a real model, terminal village log
 Build: real prompt builder, EVREN HTTP provider per D-027, `.env` loader, quota command, pacing, retry/backoff, budget stop, replay verification.
 
-- [ ] 2.1 `agents/prompt.py`: versioned system prompt + user prompt sections (You / The village / recent public events), catalogue generated from the preset, `PROMPT_VERSION` in `meta.json`. Snapshot tests.
+- [ ] 2.1 `agents/prompt.py`: versioned system prompt + user prompt sections (You / The village / recent public events), catalogue generated from the preset, both awareness framings (D-028: unaware stays in-world, aware says simulation), `PROMPT_VERSION` in `meta.json`. Snapshot tests.
 - [ ] 2.2 `llm/parsing.py` hardening for real models: code fences, prose around JSON, schema retry with the error appended. Tests with messy sample outputs.
 - [ ] 2.3 `llm/evren.py`: `urllib.request` chat completions, `Authorization: Bearer`, `request_delay_s` pacing, timeout, 429 `Retry-After` + backoff, 401/403 abort, `403 terms_not_accepted` message with the `GET /v1/terms/text` curl hint, `reasoning_effort` with 400 fallback, key redaction. Stub-HTTP tests.
 - [ ] 2.4 `.env` loader + `python -m aiquarium quota` (`GET /v1/quota`) and `GET /v1/models` verification helper.

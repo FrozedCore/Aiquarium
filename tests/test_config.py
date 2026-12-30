@@ -30,6 +30,7 @@ class LoadConfigTests(unittest.TestCase):
         self.assertEqual(cfg.llm.reasoning_effort, "low")
         self.assertEqual(cfg.llm.request_delay_s, 5.0)
         self.assertEqual(cfg.llm.schema_retries, 1)
+        self.assertEqual(cfg.llm.awareness, "unaware")
         self.assertIsNone(cfg.budget.max_requests)  # "auto"
         self.assertIsNone(cfg.budget.max_total_tokens)
         self.assertEqual(cfg.preset, "default")
@@ -61,7 +62,12 @@ class LoadConfigTests(unittest.TestCase):
         cfg = load_config(p)
         self.assertEqual(cfg.llm.provider, "evren")
         self.assertEqual(cfg.llm.model, LLMConfig().model)
+        self.assertEqual(cfg.llm.awareness, "unaware")
         self.assertEqual(cfg.preset, "default")
+
+    def test_awareness_accepts_aware(self):
+        cfg = load_config(write_toml("[llm]\nawareness = 'aware'\n"))
+        self.assertEqual(cfg.llm.awareness, "aware")
 
     def test_integer_budget_caps(self):
         p = write_toml("[budget]\nmax_requests = 500\nmax_total_tokens = 123456\n")
@@ -80,6 +86,7 @@ class LoadConfigTests(unittest.TestCase):
             "[llm]\ntemperature = 3.0",
             "[llm]\nmax_tokens = 0",
             "[llm]\nreasoning_effort = 'max'",
+            "[llm]\nawareness = 'curious'",
             "[llm]\nrequest_delay_s = -1.0",
             "[llm]\nrequest_timeout_s = 0.0",
             "[llm]\nmax_transport_retries = -1",

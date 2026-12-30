@@ -60,6 +60,7 @@ def replay_run(run_dir: str | Path, ui: Any | None = None) -> ReplayResult:
         temperature=float(llm_meta.get("temperature", 0.7)),
         max_tokens=int(llm_meta.get("max_tokens", 300)),
         schema_retries=int(llm_meta.get("schema_retries", 1)),
+        awareness=str(llm_meta.get("awareness", "unaware")),  # D-028: replay with the recorded framing
     )
     try:
         provider = ReplayProvider(loaded.llm_records, model_name=str(meta.get("model", "")))
