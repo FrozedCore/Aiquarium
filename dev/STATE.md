@@ -16,10 +16,11 @@ terminal UI, CLI, tests, balance pass.
 - M1.5: `sim/events.py`, `world/rules.py` (daily need, damage, night resolution, outcome rules), `world/actions.py` (extract_json, validate_action, apply_action for produce/craft_tool/heal/rest/talk/idle, tool wear, injury). 111 tests pass.
 - M1.6: `llm/base.py` (protocol, LLMRequest/Response), `llm/budget.py` (UsageTracker, BudgetExceeded, tracker_for_run), `llm/mock.py` (deterministic policy, `inactive_professions` hook), `agents/prompt.py` (policy view + placeholder request). 136 tests pass.
 - M1.7: `llm/parsing.py` (choose_action: 1 schema retry then `rest`), `llm/replay.py` (request hashes, integrity check), `sim/runlog.py`, `sim/engine.py`, `sim/replay.py`. Fixed partial-meal rule (full shares only). Famine preset reworked as blighted harvest (farm per_skill 0.25). 177 tests pass.
+- M1.8: `ui/terminal.py` (village log, quiet mode, usage report), `setup_wizard.py` (31 prompts, validation, save/overwrite), `cli.py` (`run`, `replay`, `presets`, `--custom`, overrides). 218 tests pass.
 - Console output is ASCII-only (Windows console encoding).
 
 ## What is broken / gaps
 - `gh` is not installed; identity came from Git Credential Manager (`FrozedCore`), verified via the public GitHub API. Repo was created public via the GitHub API.
 
 ## Exact next step
-M1.8: `ui/terminal.py`, `cli.py` (run, replay, presets; `run --custom`), `setup_wizard.py` + tests.
+M1.9: scenario tests (`test_scenarios.py`: baseline, smith idle, healer idle, gentle empty store, famine), core-independence test, balance check; then M1.10 acceptance run.

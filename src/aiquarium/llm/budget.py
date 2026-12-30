@@ -30,6 +30,7 @@ class UsageTracker:
     completion_tokens: int = 0
     by_purpose: dict[str, dict[str, int]] = field(default_factory=dict)
     exhausted: bool = False
+    estimated: bool = False  # True if any response's token counts were estimates (mock provider)
 
     @property
     def total_tokens(self) -> int:
@@ -51,6 +52,7 @@ class UsageTracker:
         self.requests += 1
         self.prompt_tokens += response.prompt_tokens
         self.completion_tokens += response.completion_tokens
+        self.estimated = self.estimated or bool(response.estimated)
         bucket = self.by_purpose.setdefault(purpose, {"requests": 0, "prompt_tokens": 0, "completion_tokens": 0})
         bucket["requests"] += 1
         bucket["prompt_tokens"] += response.prompt_tokens
@@ -67,6 +69,7 @@ class UsageTracker:
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "total_tokens": self.total_tokens,
+            "estimated": self.estimated,
             "by_purpose": {k: dict(v) for k, v in sorted(self.by_purpose.items())},
             "budget": {
                 "max_requests": self.max_requests,
