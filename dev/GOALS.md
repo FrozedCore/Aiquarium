@@ -14,7 +14,9 @@ stories that emerge are the point.
 ## Scope (in)
 
 - Deterministic world simulation: time (days and turns), resources, health, hunger, skills, death, migration.
-- Configurable population (default 6, range 3–12) and difficulty presets: `gentle`, `normal`, `harsh`.
+- Fully data-driven game setup in preset files (`presets/*.toml`): turns per day, run length, population (default 6, range 3–12),
+  professions, difficulty, starting store, yields and ending rules. Shipped presets: `default`, `gentle`, `harsh`, `famine`,
+  `small_band`, `crowded`; a custom setup can be built interactively and saved as a new preset.
 - LLM-driven choices through a provider interface: `mock` (rule-based, offline) and `evren` (OpenAI-compatible API).
 - Structured JSON actions validated against a schema: one retry, then a safe default.
 - Persistent villagers: personality, hidden goal, memory log, directed trust and resentment.

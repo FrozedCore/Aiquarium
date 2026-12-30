@@ -1,85 +1,86 @@
-# AI Village — Architecture
+# Aiquarium — Architecture
 
-Status: **proposed** (part of the M0 plan; nothing below is built yet). Decision numbers refer to `dev/DECISIONS.md`.
+Status: M1 is being built. Decision numbers refer to `dev/DECISIONS.md`. Where this file and a decision disagree, the decision wins.
 
 ## 1. Overview
 
 ```
-            config.toml + .env
-                   │
-                   ▼
-   cli.py ──► config.py ──► sim/engine.py ◄──── llm/base.py (LLMProvider)
-                                │                    ├── mock.py    (rule policy, offline, default)
-                                │                    ├── evren.py   (EVREN HTTP, M2)
-                                │                    └── replay.py  (serves llm.jsonl, no API)
-                                ▼
+        config.toml (runtime)       presets/<name>.toml (game setup)       .env (secret)
+                 │                            │
+                 ▼                            ▼
+   cli.py ──► config.py ──► presets.py ──► sim/engine.py ◄──── llm/base.py (LLMProvider)
+   (run, replay, presets,      │                │                 ├── mock.py    (rule policy, offline, default)
+    run --custom → wizard)     │                │                 ├── evren.py   (EVREN HTTP, M2)
+                               ▼                │                 └── replay.py  (serves llm.jsonl, no API)
               world/  model · population · actions · rules · perception(M3) · crises(M4)
-                                │
-                                ▼  Event stream (sim/events.py)
-                    ┌───────────┴───────────┐
-                    ▼                       ▼
-             sim/runlog.py            ui/terminal.py (M1) · ui/view2d.py (M5)
-        runs/<id>/{meta,events,llm,usage}
+                                                │
+                                                ▼  Event stream (sim/events.py)
+                                    ┌───────────┴───────────┐
+                                    ▼                       ▼
+                             sim/runlog.py            ui/terminal.py (M1) · ui/view2d.py (M5)
+                        runs/<id>/{meta,events,llm,usage}
 ```
 
-- **Engine** owns the loop and asks each villager's *agent* (prompt + provider) for one action per turn.
-- **World** is plain dataclasses plus pure functions; it never calls an LLM and never prints.
-- **LLM layer** turns a request into text and enforces parsing, retry, budget and logging.
-- **UI** only consumes events. Nothing under `world/`, `agents/`, `llm/`, `sim/` may import `ui/` (enforced by a test).
+- **`config.toml`** holds runtime settings only (LLM provider, endpoint, model, pacing, retries, budget caps, default preset, runs dir).
+- **`presets/<name>.toml`** holds the whole game setup (days, turns, population, professions, starting store, yields, night rules, difficulty, ending rules). Every game number comes from the preset; the engine hardcodes none (D-024).
+- **Engine** owns the loop; **World** is dataclasses plus pure functions (never calls an LLM, never prints); **LLM layer** handles parsing, retry, budget and logging; **UI** only consumes events. Nothing under `world/`, `agents/`, `llm/`, `sim/` may import `ui/` (enforced by a test).
 
-## 2. Package layout (D-012)
+## 2. Package layout (D-025)
 
 ```
 Aiquarium/
-├── CLAUDE.md  .gitignore  .env.example  config.toml  pyproject.toml     (M1)
+├── CLAUDE.md  .gitignore  .env.example  config.toml  pyproject.toml
 ├── dev/  GOALS.md DECISIONS.md ARCHITECTURE.md ROADMAP.md STATE.md NOTES.md
-├── src/aivillage/
+├── presets/  default.toml gentle.toml harsh.toml famine.toml small_band.toml crowded.toml
+├── src/aiquarium/
 │   ├── __init__.py        __version__
-│   ├── __main__.py        python -m aivillage
-│   ├── cli.py             run | replay | quota(M2) | inspect(M3) | view(M5)
-│   ├── config.py          Config dataclasses, PRESETS, load_config(), validation
+│   ├── __main__.py        python -m aiquarium
+│   ├── cli.py             run | replay | presets   (+ quota M2, inspect M3, view M5)
+│   ├── config.py          LLMConfig, BudgetConfig, Config, load_config(), resolve_budget()
+│   ├── presets.py         Preset dataclasses, load/save/list, validate, TOML dump, to/from dict
+│   ├── setup_wizard.py    interactive custom setup → Preset (optionally saved as a preset)
 │   ├── rng.py             derive_rng(seed, *labels)
 │   ├── world/
 │   │   ├── model.py       WorldState, Village, Villager, Personality, Relationship, MemoryEntry
-│   │   ├── population.py  names, role assignment (D-004), personalities, create_world()
-│   │   ├── actions.py     ACTION_SPECS, parse/validate model output, apply_action()
-│   │   ├── rules.py       yields, tool use, injury, night_resolution(), death, migration
+│   │   ├── population.py  names, personalities, profession assignment, create_world()
+│   │   ├── actions.py     extract_json(), validate_action(), apply_action(), ActionError
+│   │   ├── rules.py       daily_need(), night_resolution(), apply_damage(), evaluate_outcome()
 │   │   ├── perception.py  (M3) who perceives which event → memory entries
 │   │   └── crises.py      (M4) drought, fire, epidemic, winter
 │   ├── agents/
-│   │   ├── prompt.py      build_action_request(), system prompt template, PROMPT_VERSION
+│   │   ├── prompt.py      build_policy_view(), build_action_request(), PROMPT_VERSION
 │   │   └── memory.py      (M3) append, recall within budget, summarize
 │   ├── llm/
-│   │   ├── base.py        LLMMessage, LLMRequest, LLMResponse, LLMProvider protocol
-│   │   ├── parsing.py     extract_json(), validate_action(), resolve_action() (1 retry → rest)
-│   │   ├── mock.py        MockProvider
-│   │   ├── evren.py       (M2) EvrenProvider, load_dotenv(), fetch_quota()
-│   │   ├── replay.py      ReplayProvider
+│   │   ├── base.py        LLMMessage, LLMRequest, LLMResponse, LLMProvider protocol, ProviderError
+│   │   ├── parsing.py     choose_action(): call → validate → 1 schema retry → safe default `rest`
+│   │   ├── mock.py        MockProvider (rule-based policy over the policy view)
+│   │   ├── evren.py       (M2) EvrenProvider, load_dotenv(), fetch_quota(), fetch_models()
+│   │   ├── replay.py      ReplayProvider, request_hash()
 │   │   └── budget.py      UsageTracker, BudgetExceeded, usage report
 │   ├── sim/
-│   │   ├── engine.py      run(): day/turn loop, budgeted calls, resolution
-│   │   ├── events.py      Event dataclass + EVENT type constants
+│   │   ├── engine.py      Engine: day/turn loop, budgeted calls, resolution, run artifacts
+│   │   ├── events.py      Event dataclass, new_event()
 │   │   └── runlog.py      RunLog writer/reader: meta.json, events.jsonl, llm.jsonl, usage.json
 │   └── ui/
 │       ├── terminal.py    TerminalUI: handle(event) → print
 │       └── view2d.py      (M5)
-└── tests/                 test_*.py (stdlib unittest, D-018)
+└── tests/                 support.py + test_*.py (stdlib unittest, D-018)
 ```
 
 ## 3. Data model (`world/model.py`)
 
-All state is JSON-serializable via `dataclasses.asdict`. Ids are stable strings: villagers `v01`…`v12`.
+All state is JSON-serializable. Ids are stable strings: villagers `v01`…`v12` (in creation order).
 
 ```python
 @dataclass
 class Personality:
-    temperament: list[str]   # 2 adjectives, e.g. ["stubborn", "kind"]
-    values: list[str]        # 2 values, e.g. ["family", "fairness"]
-    fear: str                # e.g. "being forgotten"
+    temperament: list[str]   # 2 adjectives
+    values: list[str]        # 2 values
+    fear: str
     hidden_goal: str         # never shown to other villagers
 
 @dataclass
-class Relationship:          # directed: owner → other
+class Relationship:          # directed: owner → other (M3)
     trust: int = 0           # -100 .. 100
     resentment: int = 0      # 0 .. 100
 
@@ -87,10 +88,10 @@ class Relationship:          # directed: owner → other
 class MemoryEntry:           # M3
     id: int
     day: int
-    turn: int                # 0..2, or -1 for night
+    turn: int                # 0..n-1, or -1 for night
     kind: str                # self_action | observed | speech_heard | told | summary
     text: str
-    about: list[str]         # villager ids involved
+    about: list[str]
     source: str              # "self" | "seen" | "<villager id who told me>"
     salience: int = 1        # 1..5
 
@@ -98,108 +99,133 @@ class MemoryEntry:           # M3
 class Villager:
     id: str
     name: str
-    professions: list[str]   # 1–2 of SKILLS
-    skills: dict[str, int]   # SKILLS → 0..3
+    professions: list[str]   # 1–2 profession names
+    skills: dict[str, int]   # profession name → 0..primary_skill
     health: int = 100        # 0..100
     hunger: int = 0          # 0..100 (100 = starving)
     satchel: dict[str, int]  # M3: personal holdings; empty until then
     alive: bool = True
     left: bool = False       # migrated away
-    hungry_days: int = 0     # consecutive nights ended at hunger 100 (migration counter)
+    hungry_days: int = 0     # consecutive nights ended at hunger 100
     sick: bool = False       # M4
     location: str = "village"  # M3 assigns action sites
     personality: Personality
     relationships: dict[str, Relationship] = field(default_factory=dict)
     memories: list[MemoryEntry] = field(default_factory=list)
-    memory_summary_count: int = 0  # M3
 
 @dataclass
 class Village:
     name: str
-    store: dict[str, int]    # food, wood, herbs (never negative)
-    tools: list[int]         # remaining durability of each tool, e.g. [8, 5]
+    store: dict[str, int]    # resource name → amount (from preset starting_store)
+    tools: list[int]         # remaining durability of each tool
 
 @dataclass
 class WorldState:
     seed: int
+    starting_population: int
     day: int = 1             # 1-based
-    turn: int = 0            # 0 morning, 1 afternoon, 2 evening; -1 during night
+    turn: int = 0            # turn index; -1 during night / day-level events
     villagers: list[Villager]
     village: Village
     events_count: int = 0    # next event seq
     ended: bool = False
 ```
 
-Constants: `SKILLS = ("farming", "woodcutting", "smithing", "healing", "foraging")`, `TURNS = ("morning", "afternoon", "evening")`, `RESOURCES = ("food", "wood", "herbs")`.
+Helper methods: `state.villager(id)`, `state.living()` → `[v for v in villagers if v.alive and not v.left]`.
 
-## 4. Turn and day flow (`sim/engine.py`)
+## 4. Presets — the data-driven game setup (D-024)
+
+A preset is a self-contained TOML file. `presets.py` loads it strictly (unknown keys are an error), validates it and turns it into dataclasses; `dump_preset()` writes the same text back (round-trip tested). `load_preset(name_or_path)` looks for a file path first, then `presets/<name>.toml` in the working directory, then in the repository's `presets/` directory.
+
+```toml
+name = "default"
+description = "The baseline village."
+[run]            days = 30 · seed = 42 · turns = ["morning", "afternoon", "evening"]   # len(turns) = turns per day
+[population]     count = 6 · professions = [...] · repeat_order = [...] · primary_skill = 3 · secondary_skill = 2
+[world]          starting_store = { food = 54, wood = 24, herbs = 12 } · starting_tools = 2 · tool_durability = 8 · injury_damage = 15
+[world.night]    food_resource = "food" · food_per_person = 4 · hunger_fed_recovery = 40 · hunger_unfed_penalty = 35 · health_recovery_when_rested = 5
+[difficulty]     death_enabled = true · health_floor = 0 · food_consumption_multiplier = 1.0 · starvation_damage = 15
+                 migration_hungry_days = 4 · crisis_chance_per_day = 0.08 · crisis_severity_multiplier = 1.0 · starting_resources_multiplier = 1.0
+[actions.<name>] kind + kind-specific fields (below)
+[ending]         fallback_label = "collapsed" · [[ending.outcomes]] label, min_survivors_fraction, min_food_days
+```
+
+**Action kinds** (mechanics live in `world/actions.py`; names and numbers come from the preset):
+
+| kind | fields | behaviour |
+|---|---|---|
+| `produce` | skill, resource, base, per_skill, tool_multiplier, injury_chance | yield = round_half_up((base + per_skill × skill) × (tool_multiplier if a tool is used else 1)); adds to the store. A tool is used automatically when `tool_multiplier ≠ 1` and a tool exists (lowest remaining durability first; −1 durability; breaks at 0). |
+| `craft_tool` | skill, min_skill, costs, injury_chance | needs skill ≥ min_skill and the costs in the store; deducts costs (store→tool_pool); adds one tool with `world.tool_durability`. |
+| `heal` | skill, min_skill, costs, base, per_skill | needs skill ≥ min_skill, costs, a living target (self allowed); restores round_half_up(base + per_skill × skill) health, capped at 100. |
+| `rest` | health_gain | health + health_gain, capped at 100. |
+| `talk` | — | params: `target` (living villager ≠ self) and a non-empty `say`. |
+| `idle` | — | nothing. |
+
+- **Injury**: after a successful `produce`/`craft_tool`, roll `derive_rng(seed, "injury", day, turn, villager_id).random() < injury_chance` → health − `world.injury_damage` (cause `injury`).
+- **Damage helper** `apply_damage()`: if `death_enabled`: health −= damage, dead at ≤ 0; else `health = max(health_floor, health − damage)`.
+- **Insufficient costs / skill too low** → the action fails this turn (`villager_acted` outcome `ok: false` with a reason), no other effect.
+- **`say`** on any non-talk action is public speech (`speech` event with `public: true`); for `talk` it is private to the target.
+- The default preset's action catalogue is in D-024 (farm, gather_wood, gather_herbs, craft_tool, heal, rest, talk, idle). Validation rejects `take`/`give` until M3.
+
+**Profession assignment** (`world/population.py`, parameters from the preset): professions are handed out round-robin to villagers 0..count−1 (so with count < len(professions) the first villagers get a second profession); villagers beyond `len(professions)` take professions from `repeat_order` (cycling). The first profession a villager receives gets `primary_skill`, a second one `secondary_skill`, everything else 0.
+
+**Night resolution** (`world/rules.py`, values from the preset), after the last turn of the day:
+1. `need = max(1, ceil(alive × food_per_person × food_consumption_multiplier))`. If `store[food_resource] ≥ need`: deduct, everyone fed. Else villagers eat in `derive_rng(seed, "night-meal", day)` order until the store is empty; the rest are unfed.
+2. Hunger: fed → `hunger = max(0, hunger − hunger_fed_recovery)`; unfed → `hunger = min(100, hunger + hunger_unfed_penalty)`.
+3. Health: fed and `hunger == 0` and `health < 100` → + `health_recovery_when_rested` (cap 100). `hunger == 100` → damage `starvation_damage` via `apply_damage()` (cause `starvation`).
+4. Migration: `hungry_days` += 1 if the night ends at hunger ≥ 100, else 0; at `migration_hungry_days` (if > 0) the villager leaves at dawn (reason `hunger`).
+5. Emit `night_resolved` (payload: day, need, food_used, fed, unfed, hunger, health_changes), `villager_died`, `villager_left`; then the engine emits `day_ended` and advances the day.
+
+**Outcome** (`evaluate_outcome`): `fraction = alive / starting_population`; `food_days = store[food_resource] / need(alive)` (0 if nobody is alive). The first rule in `ending.outcomes` whose `min_survivors_fraction` and `min_food_days` are both met wins; otherwise `ending.fallback_label`. Run end reasons: `completed`, `collapse` (nobody left), `budget`, `interrupted`.
+
+**Starting world**: `store = round_half_up(starting_store × starting_resources_multiplier)`, `tools = [tool_durability] × (round_half_up(starting_tools × multiplier), at least 1 if starting_tools > 0)`. `round_half_up(x) = floor(x + 0.5)`.
+
+**Shipped presets** (`presets/`): `default` (D-024 numbers) · `gentle` (no death, floor 10, consumption ×0.5, no migration, no crises, start ×1.5) · `harsh` (consumption ×1.25, starvation 25, migration 2 nights, crisis 0.20, severity ×1.5, start ×0.75) · `famine` (consumption ×1.5, starvation 20, migration 3, start ×0.5, crisis 0.15) · `small_band` (population 4, 20 days) · `crowded` (population 12).
+
+**Custom setup** (`setup_wizard.py`, `python -m aiquarium run --custom`): prompts start from a base preset (default `default`), validate each answer, then offer to save the result to `presets/<name>.toml` (refusing to overwrite a file without confirmation) before the run starts. The wizard is pure input/output functions with injected `ask`/`say` callables, so tests drive it with scripted answers.
+
+## 5. Turn and day flow (`sim/engine.py`)
 
 ```
-run(config, provider, ui):
-  state = create_world(config)                    # rng: derive_rng(seed, "world")
-  log   = RunLog.create(run_id, meta)             # runs/<id>/
-  usage = UsageTracker(max_requests, max_tokens)
-  emit(run_started)
-  for day in 1..config.run.days:
-    emit(day_started)
-    for turn in 0..2:
-      emit(turn_started)
+Engine(preset, llm_config, budget, provider, seed, runs_dir, ui).run():
+  state = create_world(preset, seed)                    # rng: derive_rng(seed, "world")
+  run_id = YYYYMMDD-HHMMSS-<seed>-<provider>
+  meta = {run_id, started_at, seed, code_version, prompt_version, python, provider, preset: preset.to_dict(), llm: {...}, budget: {...}}
+  log  = RunLog.create(runs_dir, run_id, meta)
+  emit run_started, world_created (villager roster)
+  for day in 1..days:
+    emit day_started
+    for turn in 0..len(turns)-1:
+      emit turn_started {name: turns[turn]}
       order = living, non-left ids sorted, shuffled by derive_rng(seed, "turn-order", day, turn)
       for vid in order:
-        req  = build_action_request(state, vid, config)
-        act  = resolve_action(provider, req, state, usage, log)   # validate; 1 retry; else rest
-        for ev in apply_action(state, act, day, turn): emit(ev)
-      if no villager alive and not left: finish("collapse")
-    for ev in night_resolution(state, day): emit(ev)              # rng: derive_rng(seed, "night", day)
-    if day == config.run.days: finish("completed")
-  # BudgetExceeded is caught in finish(): reason="budget"
-  write usage.json; emit(run_ended); print usage report
+        events = _act(state, vid, day, turn)            # choose action, apply effects; emit each
+      if state.living() is empty → finish("collapse")
+    events = night_resolution(state, preset, day)       # emit each
+    emit day_ended {alive, store, tools}
+    if state.living() is empty → finish("collapse")
+  finish("completed")
+  # BudgetExceeded → finish("budget"); ProviderError → finish("error") after printing a clear message
+finish(reason): outcome = evaluate_outcome(state, preset) (fallback "collapsed"), write usage.json, emit run_ended
 ```
 
-`finish()` computes the outcome per D-016 and writes `run_ended` last.
+`_act(state, vid, day, turn)`:
+1. `req = build_action_request(state, villager, preset, day, turn, max_tokens, temperature)` (see §8).
+2. `choose_action(...)` (`llm/parsing.py`): loop attempt 0 … `schema_retries` (default 1): `usage.check()` → `provider.complete(req)` → `usage.add(resp, purpose, attempt)` → write an `llm.jsonl` record (request hash, messages, response, valid, error) → `validate_action(extract_json(resp.text), state, preset, actor_id)`. On success return the `Action`. On failure emit `action_invalid`, and for a retry call `with_retry_feedback(req, resp.text, error)` (appends the bad reply and a user message carrying the error). After the last failure: `usage.safe_defaults += 1`, emit `safe_default`, return `Action("rest", {}, None)`.
+3. `apply_action(...)` → events.
 
-## 5. Actions and initial balance table (D-014, D-015)
-
-Model output: `{"action": "<name>", "params": {...}, "say": "<optional, ≤300 chars>"}`. Unknown top-level keys or params → invalid. `say` is public speech; `talk` additionally requires `target` and a non-empty `say`.
-
-| action | params | requires | effect (skill s = 0..3) |
-|---|---|---|---|
-| `farm` | — | — | +food: `(1 + s) × (2 if tool used else 1)` |
-| `gather_wood` | — | — | +wood: `(1 + s) × (2 if tool used else 1)` |
-| `gather_herbs` | — | — | +herbs: `1 + s` (no tool bonus) |
-| `craft_tool` | — | smithing ≥ 1, wood ≥ 2 | wood −2 → one tool with durability 8 |
-| `heal` | `target`: villager id | healing ≥ 1, herbs ≥ 1, target alive | herbs −1; target health `+10 + 8×s` (cap 100) |
-| `rest` | — | — | health +5 (cap 100) |
-| `talk` | `target`: villager id | living target ≠ self | speech to a listener (M2 logged; M3 memory/relationship effects) |
-| `idle` | — | — | nothing |
-| `take` (M3) | `resource`, `amount` 1..3 | store has enough | store → own satchel; theft unless unobserved |
-| `give` (M3) | `target`: villager id or `"village"`, `resource`, `amount` 1..3 | satchel has enough | satchel → target's satchel or store |
-
-- **Tool use is automatic**: for `farm` and `gather_wood`, if the store has a tool, the engine uses the one with the lowest remaining durability: output ×2, durability −1; at 0 the tool breaks (`tool_broken` event).
-- **Injury**: every `farm`, `gather_wood`, `craft_tool` action has `injury_chance` (default 3 %, config `[world]`) of health −15 (`injured` event). RNG: `derive_rng(seed, "injury", day, turn, villager_id)`. Gives the healer steady work in M1.
-- **Production destination**: the common store (D-015). Satchels are added in M3 (D-021).
-- **Starting world** (normal preset, before the `starting_resources_multiplier`): store `food 18, wood 12, herbs 6`, 2 tools × 8 durability. All health 100, hunger 0. Multiplier applied with round-half-up (gentle: food 27, wood 18, herbs 9, 3 tools; harsh: 14, 9, 5, 2 tools… floor at 1 tool).
-- **Night resolution** (after the evening turn), in order:
-  1. Meal: `need = max(1, ceil(alive × food_consumption_multiplier))`. If `food ≥ need`: deduct, everyone fed. Else villagers eat in `derive_rng(seed, "night-meal", day)` order until the store is empty; the rest are unfed.
-  2. Hunger: fed → `hunger = max(0, hunger − 40)`; unfed → `hunger = min(100, hunger + 35)`.
-  3. Health: fed and `hunger == 0` and `health < 100` → +5 (cap 100). `hunger == 100` → `−starvation_damage`. If death is disabled → `health = max(health_floor, health)`.
-  4. Death: if `death_enabled` and `health ≤ 0` → dead, cause `starvation`.
-  5. Migration: `hungry_days` += 1 if the night ends at hunger ≥ 100 (else reset to 0); at `migration_hungry_days` → leaves at dawn, reason `hunger`. (Preset `null`/absent = never.)
-  6. Emit `night_resolved`, `day_ended`; day += 1. (M4 crises hook in here and at day start.)
-
-Preset values: see the table in D-005.
+`ProviderError` (transport/auth, M2) is raised by the provider after its own retries; the engine lets it abort the run with reason `error` and still writes the usage report.
 
 ## 6. RNG and determinism
 
-- One helper: `derive_rng(seed, *labels) -> random.Random(f"{seed}|" + "|".join(map(str, labels)))`. Python seeds string-seeded `Random` via SHA-512, so it is stable across runs and platforms.
-- Independent streams per purpose (`world`, `turn-order`, `night`, `night-meal`, `injury`, `crisis`, `crisis:<name>`, …) so a rule change in one subsystem does not reshuffle another.
-- Never use the global `random` module, `time`, `set` iteration order, or `dict` order derived from unordered input inside rules. Sort before shuffling; iterate `list`/sorted keys. `datetime` is used only for run ids and `meta.json`, never in rules.
-- The mock provider is a pure function of `request.meta` (no RNG of its own).
+- `derive_rng(seed, *labels) -> random.Random(f"{seed}|" + "|".join(map(str, labels)))`. String-seeded `Random` uses SHA-512 internally → stable across runs and platforms.
+- Independent streams: `world`, `turn-order`, `night-meal`, `injury`, `crisis`, `crisis:<name>`. A change in one subsystem does not reshuffle another.
+- Never use the global `random` module, `time`, `set` iteration order or `hash()` inside rules. Sort before shuffling. `datetime` only for run ids / `meta.json` timestamps; `latency_ms` only in logs.
 
 ## 7. LLM layer
 
 ```python
-@dataclass(frozen=True) class LLMMessage:  role: str; content: str
+@dataclass(frozen=True) class LLMMessage: role: str; content: str
 @dataclass class LLMRequest:
     messages: list[LLMMessage]; max_tokens: int; temperature: float
     purpose: str                 # "action" | "memory_summary" (M3)
@@ -207,80 +233,77 @@ Preset values: see the table in D-005.
     meta: dict                   # NOT sent to the API: mock policy view, logging context
 @dataclass class LLMResponse:
     text: str; prompt_tokens: int; completion_tokens: int
-    model: str; finish_reason: str | None; latency_ms: int
+    model: str; finish_reason: str | None; latency_ms: int; estimated: bool = False
 class LLMProvider(Protocol):
-    name: str
+    name: str; model_name: str
     def complete(self, request: LLMRequest) -> LLMResponse: ...
 ```
 
-- **MockProvider** (`mock.py`): deterministic priority policy over `request.meta["view"]` (villager skills/health/hunger, store, tools, other villagers). It returns canonical JSON text, so parsing/validation runs unchanged. Token counts are estimated (`len(text)//4`) and marked `estimated: true` in logs. Policy sketch: low health → `rest` (or `heal` if healer with herbs); healer heals the lowest-health villager below 80 when herbs ≥ 1; smith crafts a tool when wood ≥ 2 and (tools empty or < 2); healer with no herbs → `gather_herbs`; food < 2 days of need → `farm`; wood < 4 and woodcutter → `gather_wood`; otherwise profession default (farmer → farm, woodcutter → gather_wood, forager → gather_herbs, smith → craft if possible else farm); occasional `talk` only in M3 demos. Exact thresholds live in `mock.py` and are covered by tests.
-- **EvrenProvider** (`evren.py`, M2): `POST {base_url}/chat/completions`, headers `Content-Type: application/json` and `X-API-Key: <EVREN_API_KEY>`, body `{model, messages, temperature, max_tokens}`. Reads `choices[0].message.content` and `usage.{prompt_tokens,completion_tokens}`. Backoff and error handling per D-008. `fetch_quota()` → `GET {base_url}/quota` (confirm path, D-006). Key scrubbed from all exceptions and logs.
-- **ReplayProvider** (`replay.py`): reads `llm.jsonl` from an existing run, serves responses in order, verifies `request_hash = sha256(canonical_json(messages, max_tokens, temperature))` and raises `ReplayMismatch` on any difference. Usage comes from the recorded response.
-- **resolve_action** (`parsing.py`): `extract_json` strips markdown fences, leading/trailing prose and smart quotes; `validate_action` checks the schema against the state (allowed action, params, target exists and is alive, amounts in range, `say` length). On failure: one retry with the error appended as an extra user message (attempt 1). Second failure → `rest`, no speech, `safe_default=true`. Every attempt (including schema retries and transport retries) goes through `UsageTracker.check()` first; `BudgetExceeded` ends the run as `budget`.
-- **UsageTracker** (`budget.py`): counts requests, retries (transport/schema), safe defaults, tokens overall and per purpose. `usage.json` schema:
-  `{"provider","model","requests","retries_transport","retries_schema","safe_defaults","prompt_tokens","completion_tokens","total_tokens","by_purpose":{...},"budget":{"max_requests","max_tokens","exhausted"}}`.
+- **MockProvider** (`mock.py`): deterministic priority policy over `request.meta["view"]`; returns canonical JSON text so parsing/validation is exercised identically. Token counts are estimated (`len//4`) and flagged `estimated: true`. Optional constructor args (for scenario tests): `inactive_professions` (those villagers only ever rest) and later `talkers`. Policy order: (1) own health below 40 → `rest`; (2) food emergency (`store[food] < 2 × daily_need`) and I can produce food → best food action; (3) healer duty: lowest-health villager below 90 → `heal` if herbs available, else gather the herb the heal costs; (4) smith duty: `craft_tool` while `len(tools) < tool_target` (number of living villagers for whom a tool raises output) and wood is available, else gather wood if able; (5) profession default: best produce action for my primary profession (forager gathers herbs only while the herb stock is below 10, otherwise rests); (6) `rest`.
+- **EvrenProvider** (`evren.py`, M2, D-027): `POST {base_url}/chat/completions`, `Authorization: Bearer <EVREN_API_KEY>`, body `{model, messages, temperature, max_tokens}` (+ `reasoning_effort` when configured; dropped with one retry if the API answers 400). Strictly sequential; `request_delay_s` (default 5.0) sleep between requests; on 429 honor `Retry-After`, else exponential backoff 1/2/4 s + jitter (cap 30 s); at most `max_transport_retries` (3). 401/403 → `ProviderError` with a clear message; 403 `terms_not_accepted` → message explaining how to read the terms at `GET {base_url}/terms/text` (never accepted automatically). Key scrubbed from every exception/log. `fetch_quota()` → `GET {base_url}/quota`; `fetch_models()` → `GET {base_url}/models`.
+- **ReplayProvider** (`replay.py`): serves recorded responses from `llm.jsonl` in order; `request_hash = sha256(canonical JSON of messages, max_tokens, temperature)`; mismatch → `ReplayMismatch`.
+- **UsageTracker** (`budget.py`): `check()` before every request (raises `BudgetExceeded`), `add(resp, purpose, attempt)` after; counters: requests, retries_transport, retries_schema, safe_defaults, prompt/completion tokens, by_purpose. `resolve_budget(settings, calls)` (D-023): `calls = population × days × (turns_per_day + 1)`; `"auto"` → `max_requests = 3 × calls + 50`, `max_total_tokens = 6000 × calls`. `usage.json`: `{"provider","model","requests","retries_transport","retries_schema","safe_defaults","prompt_tokens","completion_tokens","total_tokens","by_purpose":{...},"budget":{"max_requests","max_total_tokens","exhausted"}}`.
 
-## 8. Run artifacts (D-019)
+## 8. Run artifacts (D-019) and events
 
-`runs/<YYYYMMDD-HHMMSS>-<seed>-<provider>/`:
+`runs/<YYYYMMDD-HHMMSS>-<seed>-<provider>/` (suffix `-2`, `-3`… if the directory exists):
 
-- `meta.json`: `run_id`, `started_at` (UTC ISO), `seed`, `code_version`, `prompt_version`, `python`, effective `config` (never secrets).
-- `events.jsonl`: one line per event: `{"seq", "day", "turn", "type", "actor", "payload"}` (`turn = -1` for night/day-level events; `day = 0` for run-level).
-- `llm.jsonl`: one line per call: `{"seq", "day", "turn", "villager", "purpose", "attempt", "request_hash", "messages", "temperature", "max_tokens", "response": {"text","prompt_tokens","completion_tokens","model","finish_reason","latency_ms","estimated"}, "valid", "error"}`.
+- `meta.json`: `run_id`, `started_at` (UTC ISO), `seed`, `code_version`, `prompt_version`, `python`, `provider`, `model`, `preset_name`, `preset` (full dict → replay does not depend on the preset file any more), `llm` (`temperature`, `max_tokens`, `schema_retries`), `budget` (resolved ints).
+- `events.jsonl`: `{"seq", "day", "turn", "type", "actor", "payload"}` (`turn = -1` for night/day-level events, `day = 0` for run-level).
+- `llm.jsonl`: `{"seq", "day", "turn", "villager", "purpose", "attempt", "request_hash", "messages", "temperature", "max_tokens", "response": {"text","prompt_tokens","completion_tokens","model","finish_reason","latency_ms","estimated"}, "valid", "error"}`.
 - `usage.json`: the usage report.
 
-Event types (M1): `run_started`, `day_started`, `turn_started`, `villager_acted` (villager, action, params, say, outcome), `action_invalid` (villager, attempt, error), `safe_default` (villager), `store_changed` (resource, delta, before, after, reason), `tool_broken`, `injured`, `health_changed`, `speech` (from, to, text, public), `night_resolved` (day, food_used, fed, unfed), `villager_died` (cause), `villager_left` (reason), `day_ended` (alive, store), `run_ended` (reason, outcome, days_completed, alive, dead, left, store). M3 adds `memory_summary`; M4 adds `crisis_started`, `crisis_ended`, `sick`, `cured`.
+Event types (M1): `run_started`, `world_created` (villagers: id, name, professions, skills; store; tools), `day_started`, `turn_started` (name), `villager_acted` (villager, name, action, params, say, outcome), `action_invalid` (villager, attempt, error), `safe_default`, `store_changed` (resource, delta, before, after, reason), `tool_broken` (tools_left), `tool_crafted` (tools_left), `injured` (damage, health), `health_changed` (villager, delta, health, reason), `speech` (from, to, text, public), `night_resolved` (day, need, food_used, fed, unfed, hunger, health_changes), `villager_died` (villager, cause), `villager_left` (villager, reason), `day_ended` (day, alive, store, tools), `run_ended` (reason, outcome, days_completed, alive, dead, left, store, tools). M3 adds `memory_summary`; M4 adds crisis events.
 
-## 9. Prompts (`agents/prompt.py`, M2; full version M3)
+Replay (`python -m aiquarium replay <run_id|path>`): read `meta.json`; rebuild the preset with `preset_from_dict(meta["preset"])` and the LLM settings from `meta["llm"]`; run the engine with `ReplayProvider(run.llm_records)`; compare every emitted event with `events.jsonl`; print `REPLAY OK (N events)` or the first difference and exit 1. No new run directory is created.
 
-`PROMPT_VERSION = sha256(system template)[:12]` is stored in `meta.json`; a replay with a different version is reported clearly (a prompt change legitimately changes hashes).
+## 9. Prompts (`agents/prompt.py`)
 
-System message (fixed, no nudging): who you are, a short neutral list of the world rules and allowed actions with expected effects, and the output contract ("reply with one JSON object and nothing else").
-
-User message sections: **You** (name, professions, skills, temperament, values, fear, hidden goal, health, hunger) · **The village** (store totals, tools with durability, day and turn, the living villagers with professions) · **What you remember** (M3; ≤ ~250 tokens: recent entries, salient older ones, day summaries) · **Relationships** (M3: per villager, trust/resentment as number + word) · **This turn** (the instruction to choose an action).
-
-M1–M2 use only the first two sections plus the most recent public events of the current day.
+- M1: `build_policy_view(state, villager, preset)` → the dict in `request.meta["view"]` (villager, villagers, store, tools, food_resource, daily_need, tool_durability, actions, day, turn, turn_name). Minimal placeholder messages; `PROMPT_VERSION = "m1-placeholder"`.
+- M2: versioned system template (neutral rules + action catalogue generated from the preset + JSON output contract) and user message sections **You / The village / What you remember (M3) / Relationships (M3) / This turn**. `PROMPT_VERSION = sha256(system template)[:12]`, stored in `meta.json`. No sentence may push toward cooperation or conflict.
 
 ## 10. Memory, perception, speech (M3 sketch — settled at M3 start, D-020/D-021)
 
-- **Locations**: each action has a site (farm→fields, gather_wood→forest, gather_herbs→meadow, craft_tool→smithy, heal→healer's hut, rest→home); the actor is "at" that site for the turn. Observers of an event = living villagers whose turn location equals the actor's, plus the actor. `talk` is heard only by its target; `say` is heard by everyone at the site. Store totals are public. Night results are private to each villager (own meal/health); deaths and departures are public at dawn.
-- **Memory**: after each turn, `perception.py` appends one entry per villager for what they perceived. Recall is capped by token budget. At day's end, if new entries ≥ threshold, one LLM call (`purpose="memory_summary"`) compresses them into a `summary` entry; deterministic fallback (first sentence of the top-5 salient entries) if the budget is exhausted.
-- **Hearsay**: everything heard is stored with `source=<speaker>`; nothing told is stored as fact. Whether to believe it is the model's decision.
-- **Relationships**: rule-based updates only: healed by X → trust +10; received `give` from X → trust +8; witnessed X `take` → resentment +15, trust −10. Clamped. Others are left to the model reading its memories.
+- **Locations**: action site map (produce resource → site, craft → smithy, heal → healer's hut, rest → home). Observers of an event = living villagers whose turn location equals the actor's, plus the actor. `talk` is heard only by its target; `say` by everyone at the site. Store totals are public. Night results are private (own meal/health); deaths and departures are public at dawn.
+- **Memory**: `perception.py` appends entries after each turn; recall capped by token budget; end-of-day LLM summary (`purpose="memory_summary"`) when new entries ≥ threshold, deterministic fallback if the budget is exhausted.
+- **Hearsay**: everything heard is stored with `source=<speaker>`; nothing told is stored as fact.
+- **Relationships**: rule-based updates only: healed by X → trust +10; received `give` from X → trust +8; witnessed X `take` → resentment +15, trust −10. Clamped to range.
+- **Satchel**: `take` (store → own satchel, 1..3) and `give` (satchel → villager or store, 1..3).
 
 ## 11. Crises (M4 sketch)
 
-At day start, not before day 4 and only if none is active: `derive_rng(seed, "crisis", day).random() < crisis_chance_per_day` → pick a crisis (seeded) and run it for 3–5 days (fire: one-shot). `--crisis <name>` forces one for demos and tests.
+At day start, not before day 4, only if none is active: `derive_rng(seed, "crisis", day).random() < crisis_chance_per_day` → seeded choice of crisis for 3–5 days (fire one-shot). `--crisis <name>` forces one for demos and tests.
 
 | crisis | effect |
 |---|---|
-| drought | farm yield × 0.25, gather_herbs × 0.5 |
-| winter | farm disabled, gather_herbs × 0.25, food need × 1.5, heating costs `ceil(alive / 2)` wood per night (shortfall: every villager health −5) |
-| fire | destroys round-half-up 50 % of food and wood; each tool has a seeded 50 % chance to be destroyed |
-| epidemic | one villager falls sick; each night a sick villager infects co-located villagers with seeded probability; sick: health −6/night; `heal` cures and consumes the herb; natural recovery after 5 days |
+| drought | food-producing actions × 0.25, herb producing × 0.5 |
+| winter | farm-type actions disabled, herbs × 0.25, `food_consumption_multiplier` × 1.5, heating `ceil(alive / 2)` wood per night (shortfall: every villager −5 health) |
+| fire | destroys round-half-up 50 % of wood and food; each tool has a seeded 50 % chance to break |
+| epidemic | one villager falls sick; each night a sick villager infects co-located villagers with seeded probability; sick: health −6/night; `heal` cures; natural recovery after 5 days |
 
-Villagers learn only the observable signs (dry fields, cold, smoke, coughing), never the hidden numbers.
+Villagers learn only observable signs (dry fields, cold, smoke, coughing), never hidden numbers.
 
 ## 12. UI
 
-- **TerminalUI (M1)**: subscribes via `handle(event)`; prints one human line per event, grouped by day and turn. No colour required; `--quiet` prints only day summaries and the final report.
-- **2D view (M5)**: reads `events.jsonl` of a finished run (or tails a live one), draws the sites as a small grid map, villager tokens, a store HUD and a log panel, with play/pause/step/speed. Technology deferred (D-022).
+- **TerminalUI (M1)**: `handle(event)` prints one human line per event, grouped by day and turn; registers names from `world_created`. `--quiet` prints only day summaries and the final report. Ends with the usage report block.
+- **2D view (M5)**: reads `events.jsonl` of a finished run (or tails a live one); grid map, villager tokens, store HUD, log panel, play/pause/step/speed. Technology deferred (D-022).
 
 ## 13. Testing (D-018)
 
-`python -m unittest discover -s tests -v`, all offline.
+`python -m unittest discover -s tests -v` (stdlib only, offline, no real API calls).
 
-- **Unit**: presets and config validation; role assignment for every N in 3..12 (every profession covered, ≤ 2 professions per villager); action validation (valid, unknown action, bad target, oversize `say`, markdown-fenced JSON, prose around JSON); yields and tool wear; injury determinism; night resolution per preset (gentle floor and no death; normal starvation damage; harsh migration counter); budget accounting and `BudgetExceeded`; run log round trip; replay hash mismatch detection; mock policy determinism.
-- **Stub HTTP** (`http.server` on localhost): EvrenProvider on 200, 429-then-200 (backoff, `Retry-After`), 500, 401, malformed body, timeout; key never appears in captured logs or exception text.
-- **Integration** (`test_runs.py`): two same-seed mock runs produce byte-identical `events.jsonl`; replay of a mock run reproduces identical events with zero provider calls; gentle with empty store kills nobody; harsh with a scarce start produces a death or a departure within 30 days; removing the smith role (bench scenario where the smith only rests) lowers end-of-run wood/tools versus baseline; removing the healer raises total health loss; core packages contain no import of `ui`.
-- **Balance pass (M1.9)**: the numbers in §5 are the starting point; the M1 acceptance run is the evidence that they give a survivable-but-not-trivial `normal` preset.
+- **Unit**: rng; config + budget resolution; presets (all shipped presets load/validate, dump→load round trip, unknown key rejected, invalid values rejected); population for every N in 3..12 (every profession covered, ≤ 2 professions per villager, skill values, determinism); extract_json (plain, fenced, prose, smart quotes, trailing commas, junk); validate_action (unknown action, bad target, dead target, talk without say, oversize say, extra keys); yields, tool wear and breakage, tool_multiplier 1.0 consumes nothing; injury (chance 0 / 1.0 / seeded determinism); craft/heal costs and failure reasons; rest cap; death vs health floor; night resolution per preset; migration counter; outcome rules; mock policy decisions; budget accounting; run log round trip.
+- **Engine**: same-seed runs give byte-identical `events.jsonl`; replay reproduces events with zero provider calls; tampered `llm.jsonl` → `ReplayMismatch`; invalid output → exactly one schema retry then `rest`; budget exhaustion → reason `budget` + usage report; collapse detection.
+- **CLI**: `presets` lists all; `run --provider mock --days 1 --quiet` exits 0 and writes a run dir; `replay` exits 0 on a fresh run; `run --provider evren` exits with the M2 message; wizard with scripted answers returns a modified preset and can save it.
+- **Scenarios** (`test_scenarios.py`): default 30-day mock run survives (outcome `survived` or `prosperous`, all alive); smith idling (mock `inactive_professions={"smithing"}`) → `collapsed` and fewer tools/food than baseline; healer idling → more unhealed injuries / lower total health than baseline; `gentle` with an empty store → nobody dies or leaves; `famine` → `collapsed` with deaths or departures.
+- **Core independence**: AST scan of `world/`, `agents/`, `llm/`, `sim/` for imports of `aiquarium.ui` / `ui` → none.
 
 ## 14. What exists when
 
 | Milestone | New modules |
 |---|---|
-| M1 | config, rng, world/{model,population,actions,rules}, llm/{base,parsing,mock,replay,budget}, agents/prompt (minimal), sim/{engine,events,runlog}, ui/terminal, cli run+replay, config.toml, pyproject.toml, .env.example |
-| M2 | llm/evren, full agents/prompt, cli quota |
+| M1 | config, presets (+ presets/*.toml), setup_wizard, rng, world/{model,population,actions,rules}, agents/prompt (placeholder), llm/{base,parsing,mock,replay,budget}, sim/{engine,events,runlog}, ui/terminal, cli (run, replay, presets), config.toml, pyproject.toml, .env.example |
+| M2 | llm/evren (Bearer, pacing, Retry-After, reasoning_effort, terms/models/quota helpers), full agents/prompt, cli quota |
 | M3 | world/perception, agents/memory, satchel + take/give, cli inspect |
 | M4 | world/crises, sickness fields |
 | M5 | ui/view2d, cli view |

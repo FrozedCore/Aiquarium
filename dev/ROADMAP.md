@@ -1,63 +1,64 @@
-# AI Village — Roadmap
+# Aiquarium — Roadmap
 
-Rules of the road: work in small steps; run the tests before saying something works; commit after each
-working step together with the related `dev/` updates. Every milestone has **one command** that shows it
-working. Commands exist only once their milestone is built.
+Rules of the road: work in small steps; run the tests before saying something works; commit **and push**
+after each working step together with the related `dev/` updates (D-026). Every milestone has **one command**
+that shows it working. Commands exist only once their milestone is built.
 
-## M0 — Planning (this step)
+## M0 — Planning
 - [x] Create `dev/` docs (GOALS, DECISIONS, ARCHITECTURE, ROADMAP, STATE, NOTES), `CLAUDE.md`, `.gitignore`, first commit.
-- [ ] User approves the plan and answers the open questions in `dev/NOTES.md`.
+- [x] User review: approved with changes recorded in D-023 – D-027.
 - **Acceptance:** docs exist, repo committed, no simulation code written.
 
-## M1 — World engine, rule-based mock villagers, difficulty presets, tests
-Build: config + presets, world model, population, actions, rules, mock provider, engine loop, run log,
-replay provider, terminal UI, CLI `run`/`replay`, tests, balance pass.
+## M1 — World engine, rule-based mock villagers, data-driven presets, tests
+Build: config + presets (+ preset files) + custom setup wizard, world model, population, actions, rules,
+mock provider, engine loop, run log, replay provider, terminal UI, CLI `run`/`replay`/`presets`, tests, balance pass.
 
-- [ ] 1.1 Scaffold: `pyproject.toml`, `src/aivillage/` (empty package + `__main__` + `--help`), `config.toml`, `.env.example`, `python -m aivillage --help` works.
-- [ ] 1.2 `config.py`: Config dataclasses, `PRESETS` (D-005), TOML load, CLI overrides, validation (population 3–12, known preset, positive limits). Tests.
-- [ ] 1.3 `rng.py` + `world/model.py` + `world/population.py`: `derive_rng`, world dataclasses, names, role assignment (D-004), personalities, `create_world()`. Tests for N = 3..12.
-- [ ] 1.4 `world/actions.py`: action catalogue, `extract_json`, `validate_action`, safe-default fallback (`rest`, one retry path). Tests for valid and malformed outputs.
-- [ ] 1.5 `world/rules.py`: yields, automatic tool use and breakage, injury roll, night resolution (meal, hunger, health, death, migration) per preset. Tests.
-- [ ] 1.6 `llm/mock.py`: deterministic priority policy over the policy view. Tests (determinism, sanity on a 30-day run).
-- [ ] 1.7 `sim/engine.py`, `sim/events.py`, `sim/runlog.py`, `llm/budget.py`, `llm/replay.py`: loop, seeded order, events, `runs/<id>/` artifacts, usage tracking, replay. Tests: same-seed byte-identical `events.jsonl`; replay reproduces events with no provider calls.
-- [ ] 1.8 `ui/terminal.py` + `cli.py` (`run`, `replay`): readable village log, `--quiet`, end-of-run usage report.
-- [ ] 1.9 Balance pass: run the scenario suite, tune the §5 numbers, keep tests green. Scenario tests: baseline survives 30 days on normal; smith idle → decline vs baseline; healer idle → higher health loss; gentle + empty store → no deaths; harsh + scarcity → death or departure; core imports no `ui`.
-- [ ] 1.10 Record the M1 acceptance run in `dev/STATE.md`.
+- [ ] 1.1 Scaffold: `pyproject.toml`, `src/aiquarium/` (package + `__main__` + `--help`), `config.toml`, `.env.example`, `python -m aiquarium --help` works.
+- [ ] 1.2 `config.py` + `rng.py`: runtime config (LLM, pacing, budget caps, preset name, runs dir), `resolve_budget` "auto" defaults (D-023), `derive_rng`. Tests.
+- [ ] 1.3 `presets.py` + `presets/*.toml`: Preset dataclasses, strict TOML load, validation (population 3–12, action kinds, costs vs starting store, ending rules), TOML dump with round trip, `list_presets`, `load_preset(name|path)`, `save_preset`. Six shipped presets: `default`, `gentle`, `harsh`, `famine`, `small_band`, `crowded`. Tests.
+- [ ] 1.4 `world/model.py` + `world/population.py`: world dataclasses, names, personalities, profession assignment from preset data (D-004/D-024), `create_world()`. Tests for N = 3..12.
+- [ ] 1.5 `world/actions.py` + `world/rules.py`: `extract_json`, `validate_action`, `apply_action` for the data-driven kinds (produce, craft_tool, heal, rest, talk, idle), automatic tool use and breakage, injury roll, `apply_damage`, night resolution (meal, hunger, health, death, migration), `evaluate_outcome`. Tests.
+- [ ] 1.6 `llm/mock.py` + `llm/budget.py` + `llm/base.py`: deterministic priority policy over the policy view (with `inactive_professions` hook for scenarios); usage tracker with generous caps and report. Tests.
+- [ ] 1.7 `sim/engine.py`, `sim/events.py`, `sim/runlog.py`, `llm/parsing.py`, `llm/replay.py`: loop over preset turns, seeded order, events, `runs/<id>/` artifacts (meta with the full preset), one schema retry then `rest`, replay with request-hash verification. Tests: same-seed byte-identical `events.jsonl`; replay reproduces events with zero provider calls; tampered log → mismatch.
+- [ ] 1.8 `ui/terminal.py` + `cli.py` (`run`, `replay`, `presets`) + `setup_wizard.py`: readable village log, `--quiet`, final usage report; `run --custom` interactive wizard with "save as preset"; `--preset`, `--seed`, `--days`, `--population` overrides. Tests (CLI + scripted wizard).
+- [ ] 1.9 Balance pass: run the scenario suite, tune `presets/*.toml`, keep tests green. Scenario tests: `default` 30 days survives; smith idle → collapsed and less food/tools than baseline; healer idle → more unhealed harm than baseline; `gentle` with empty store → nobody dies or leaves; `famine` → collapsed with deaths or departures; core imports no `ui`.
+- [ ] 1.10 M1 acceptance run recorded in `dev/STATE.md`; all checkboxes ticked.
 
 **Command to see it working:**
-`python -m aivillage run --provider mock --days 30`
-→ prints the 30-day village log, outcome (`survived`/`prosperous`/`collapse`), store totals and usage report;
-then `python -m aivillage replay runs/<run_id>` reproduces the same log; `python -m unittest discover -s tests -v` is green.
+`python -m aiquarium run --provider mock --days 30`
+→ prints the 30-day village log, the outcome (`prosperous` / `survived` / `collapsed`), store totals and the usage report;
+`python -m aiquarium replay runs/<run_id>` reproduces the same log; `python -m aiquarium presets` lists the presets;
+`python -m aiquarium run --custom` walks through a custom setup; `python -m unittest discover -s tests -v` is green.
 
 **Acceptance criteria**
-- Mock run needs no network; two runs with the same seed give identical `events.jsonl`.
-- Replay of a recorded run reproduces identical events and makes zero API calls.
-- `gentle` never kills or lets anyone leave; `normal` and `harsh` differ in consumption, starvation damage and migration as in D-005.
-- A 6-villager `normal` village where everyone works survives 30 days; idling the smith or the healer measurably hurts the village.
+- Mock run needs no network; two runs with the same seed give identical `events.jsonl`; replay reproduces them without API calls.
+- Every game value comes from the preset (no game numbers in the engine); all six presets load and validate; a custom setup can be built interactively and saved as a new preset that loads and runs.
+- Budget caps are generous enough that a normal 30-day run never stops early; the usage report is printed and written.
+- `gentle` never kills or lets anyone leave; `famine` collapses; idling the smith or the healer measurably hurts the village versus the baseline.
 - Every invalid model output goes through exactly one retry, then `rest`.
 
 ## M2 — EVREN integration, JSON actions from a real model, terminal village log
-Build: real prompt builder, EVREN HTTP provider, `.env` loader, quota command, retry/backoff, budget stop, replay verification.
+Build: real prompt builder, EVREN HTTP provider per D-027, `.env` loader, quota command, pacing, retry/backoff, budget stop, replay verification.
 
-- [ ] 2.1 `agents/prompt.py`: versioned system prompt + user prompt sections (You / The village / recent public events), `PROMPT_VERSION` in `meta.json`. Snapshot tests.
+- [ ] 2.1 `agents/prompt.py`: versioned system prompt + user prompt sections (You / The village / recent public events), catalogue generated from the preset, `PROMPT_VERSION` in `meta.json`. Snapshot tests.
 - [ ] 2.2 `llm/parsing.py` hardening for real models: code fences, prose around JSON, schema retry with the error appended. Tests with messy sample outputs.
-- [ ] 2.3 `llm/evren.py`: `urllib.request` chat completions, `X-API-Key`, timeout, 429/5xx backoff with `Retry-After`, 401/403 abort, key redaction. Stub-HTTP tests.
-- [ ] 2.4 `.env` loader + `python -m aivillage quota` (confirm endpoint with user first, D-006).
+- [ ] 2.3 `llm/evren.py`: `urllib.request` chat completions, `Authorization: Bearer`, `request_delay_s` pacing, timeout, 429 `Retry-After` + backoff, 401/403 abort, `403 terms_not_accepted` message with the `GET /v1/terms/text` curl hint, `reasoning_effort` with 400 fallback, key redaction. Stub-HTTP tests.
+- [ ] 2.4 `.env` loader + `python -m aiquarium quota` (`GET /v1/quota`) and `GET /v1/models` verification helper.
 - [ ] 2.5 Budget: graceful `budget` ending, full usage report (by purpose, retries, invalid outputs, safe defaults). Tests.
 - [ ] 2.6 `ReplayProvider` request-hash verification and clear mismatch report. Tests.
-- [ ] 2.7 First real smoke run (2 days, small population) — **ask the user first; costs credits**. Record cost in `dev/NOTES.md`.
+- [ ] 2.7 First real smoke run (verify `/models`, then 2 days, small population) — **ask the user first; costs credits**. Record cost in `dev/NOTES.md`.
 - [ ] 2.8 Record the M2 acceptance run in `dev/STATE.md`.
 
 **Command to see it working:**
-`python -m aivillage quota` and `python -m aivillage run --provider evren --days 2`
-→ real villagers act in the terminal log, followed by the usage report; `python -m aivillage replay runs/<run_id>` replays it offline.
+`python -m aiquarium quota` and `python -m aiquarium run --provider evren --days 2`
+→ real villagers act in the terminal log, followed by the usage report; `python -m aiquarium replay runs/<run_id>` replays it offline.
 
 **Acceptance criteria**
 - With a valid key, a short EVREN run produces validated actions for every villager; invalid outputs are retried once and otherwise become `rest`.
+- Requests go out one at a time with the configured delay; 429 honors `Retry-After` (stub-tested); a 403 `terms_not_accepted` stops the run and prints how to read the terms.
 - No log file, event, exception or report ever contains the API key.
-- `--max-requests` below the needed count ends the run gracefully as `budget` with a usage report.
+- A cap below the needed count ends the run gracefully as `budget` with a usage report.
 - Replay of the recorded EVREN run reproduces identical events without network access.
-- Stub tests prove backoff on 429 and abort on 401.
 
 ## M3 — Memory, relationships, conversations, rumors
 Build: locations and perception, memory log with recall budget and summarization, trust/resentment, speech effects, satchel + `take`/`give`, `inspect` command.
@@ -68,13 +69,13 @@ Build: locations and perception, memory log with recall budget and summarization
 - [ ] 3.4 `talk` and public `say`: listener memory entries marked as hearsay with source. Tests.
 - [ ] 3.5 Personal satchel + `take`/`give` (D-021) + witness rules. Tests.
 - [ ] 3.6 Prompt v2: memories, relationships, beliefs; token-count check.
-- [ ] 3.7 `python -m aivillage inspect runs/<id> --villager <name>`: memories, relationship table, what they were told.
+- [ ] 3.7 `python -m aiquarium inspect runs/<id> --villager <name>`: memories, relationship table, what they were told.
 - [ ] 3.8 Mock conversation policy for offline demos.
 - [ ] 3.9 Rumors and lies with a scripted stub provider: a told claim stays hearsay, can travel A→B→C, and is never stored as fact.
 - [ ] 3.10 Record the M3 acceptance run in `dev/STATE.md`.
 
 **Command to see it working:**
-`python -m aivillage run --provider mock --days 10` then `python -m aivillage inspect runs/<run_id> --villager <name>`
+`python -m aiquarium run --provider mock --days 10` then `python -m aiquarium inspect runs/<run_id> --villager <name>`
 → prints that villager's memory log with sources, their trust/resentment toward everyone, and the day summaries.
 
 **Acceptance criteria**
@@ -94,7 +95,7 @@ Build: seeded crisis scheduler, the four crises, sickness, crisis-aware percepti
 - [ ] 4.8 Record the M4 acceptance run in `dev/STATE.md`.
 
 **Command to see it working:**
-`python -m aivillage run --provider mock --preset harsh --days 20 --crisis auto`
+`python -m aiquarium run --provider mock --preset harsh --days 20 --crisis auto`
 → the log shows crises starting and ending, their effects; `--crisis drought` (etc.) forces one for inspection.
 
 **Acceptance criteria**
@@ -115,11 +116,11 @@ Build: a read-only viewer over `events.jsonl`; technology chosen at M5 start (D-
 - [ ] 5.6 Record the M5 acceptance run in `dev/STATE.md`.
 
 **Command to see it working:**
-`python -m aivillage view runs/<run_id>` → a window plays back the recorded run.
+`python -m aiquarium view runs/<run_id>` → a window plays back the recorded run.
 
 **Acceptance criteria**
 - The view renders any M1+ run directory without re-running the simulation or calling an API.
-- Removing `src/aivillage/ui/view2d.py` leaves all tests and `run`/`replay` working.
+- Removing `src/aiquarium/ui/view2d.py` leaves all tests and `run`/`replay` working.
 
 ## Backlog / ideas (not scheduled)
 - Longer-term seasons cycle with a year length (winter as a season rather than a crisis).

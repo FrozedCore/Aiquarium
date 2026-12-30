@@ -1,21 +1,19 @@
 # State
 
 **Updated:** 2026-12-30
-**Phase:** M0 done — planning documents written; **no simulation code yet** (waiting for user approval, by instruction).
+**Phase:** M1 in progress — decisions D-023 – D-027 recorded; building the M1 code now.
 
 ## Current task
-User reviews `dev/ARCHITECTURE.md`, `dev/ROADMAP.md`, the proposed decisions in `dev/DECISIONS.md`
-(D-002, D-004, D-005, D-007 – D-021) and answers the open questions in `dev/NOTES.md`.
+M1: world engine with rule-based mock villagers, data-driven presets + custom setup wizard, run log + replay,
+terminal UI, CLI, tests, balance pass.
 
 ## What works
-- Documentation only: `dev/{GOALS,DECISIONS,ARCHITECTURE,ROADMAP,STATE,NOTES}.md`, `CLAUDE.md`, `.gitignore`.
-- Git repository initialised; first commit holds the files above. No Python files exist.
+- Docs updated for D-023 – D-027 (budget caps, data-driven presets + wizard, `aiquarium` name, GitHub workflow, EVREN details).
+- GitHub: repo `FrozedCore/Aiquarium` (public) created; git author = FrozedCore (GitHub noreply); first commit re-authored.
+- (code progress is appended below as steps complete)
 
 ## What is broken / gaps
-- EVREN API details (base URL, auth header, `/quota` path, model name) are unverified — must be confirmed against the EVREN panel before M2.
-- No git identity was configured on this machine; a repo-local default was set (see NOTES).
+- `gh` is not installed on this machine; identity was read from Git Credential Manager (`git credential-manager github list` → FrozedCore) and verified via the public GitHub API.
 
 ## Exact next step
-On approval: start **M1.1** (scaffold: `pyproject.toml`, `src/aivillage/` package with `__main__` and `--help`,
-`config.toml`, `.env.example`), run `python -m aivillage --help`, commit with a STATE/ROADMAP update.
-Then M1.2 config + presets.
+M1.1 scaffold: `pyproject.toml`, `src/aiquarium/` package, `config.toml`, `.env.example`, `python -m aiquarium --help`.

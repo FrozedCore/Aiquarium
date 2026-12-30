@@ -1,43 +1,44 @@
 # Notes — quirks, gotchas, experiments, open questions
 
-## EVREN API — UNVERIFIED community information (confirm before M2)
-- Base URL: `https://evren-llmapi.ssyz.org.tr/v1` (domain `ssyz.org.tr`).
-- Auth header: `X-API-Key: <EVREN_API_KEY>` — not verified; could be `Authorization: Bearer`.
-- Quota endpoint: `/quota` — unclear whether that means `https://evren-llmapi.ssyz.org.tr/v1/quota` or `https://evren-llmapi.ssyz.org.tr/quota`.
-- Chat endpoint assumed: `POST {base_url}/chat/completions` (OpenAI-compatible), body `{model, messages, temperature, max_tokens}`, response `choices[0].message.content` and `usage.{prompt_tokens, completion_tokens}`.
-- Model name for `[llm] model` is unknown. Nothing in the code may hardcode any of the above (D-006).
-- Never test against the live API until the user says the key is in `.env` and approves the spend.
+## EVREN API (user-confirmed 2026-12-30, D-027 — verify with GET /models on first real use)
+- Base URL: `https://evren-llmapi.ssyz.org.tr/v1`.
+- Auth: `Authorization: Bearer <EVREN_API_KEY>` (not `X-API-Key`).
+- Chat model: `deepseek-v4.1-flash`, also for memory summaries (M3).
+- Quota: `GET /v1/quota` (i.e. `{base_url}/quota`). Models: `GET /v1/models`.
+- `403 terms_not_accepted`: the account owner must accept the terms — the code never accepts them. Terms text: `GET /v1/terms/text`
+  e.g. `curl -H "Authorization: Bearer $EVREN_API_KEY" https://evren-llmapi.ssyz.org.tr/v1/terms/text`.
+- Community reports ~5 s cooldown between rapid requests → requests are sent one at a time with `[llm] request_delay_s = 5.0` (configurable); honor `Retry-After` on 429.
+- `[llm] reasoning_effort = "low"` (configurable; sent only when non-empty; M2 drops it and retries once if the API answers 400).
+- Never test against the live API until the user approves the spend (M2.7 smoke run).
 
 ## Environment gotchas (found 2026-12-30)
-- Python 3.13.7 is on PATH as `python`. Git 2.53.0 (Git Bash), Windows 11.
-- No global git `user.name` / `user.email`. A repo-local identity `AI Village Dev <dev@aivillage.local>` was set so commits work. Change with `git config user.name "…"` / `git config user.email "…"` if you want your own.
+- Python 3.13.7 on PATH as `python`. Git 2.53.0 (Git Bash), Windows 11. Git for Windows has `core.autocrlf=true`.
+- `gh` (GitHub CLI) is NOT installed. Git Credential Manager 2.7.0 is; `git credential-manager github list` → `FrozedCore`.
+  GitHub identity used as git author: `FrozedCore <246857649+FrozedCore@users.noreply.github.com>` (id from `https://api.github.com/users/FrozedCore`).
+  Repo `https://github.com/FrozedCore/Aiquarium` created public via the GitHub API with the GCM credential; remote `origin` set.
+  If a push ever asks for auth: run `git credential-manager github login` (or install gh: `winget install --id GitHub.cli` then `gh auth login`).
 - `pytest` is not installed. Globally installed `httpx`, `requests`, `python-dotenv`, `pydantic`, `numpy` exist but the project deliberately uses none of them (D-002). Do not import them.
-- Git for Windows has `core.autocrlf=true`. Write `events.jsonl` / `llm.jsonl` in binary-safe mode or with `newline="\n"` and `encoding="utf-8"`, because request hashes and replay comparisons depend on exact bytes. Keep a `.gitattributes` idea in mind (`*.jsonl text eol=lf`) when logs become tracked.
-- The project folder is `d:\bin\Aiquarium` while the project is "AI Village"; package name is `aivillage` (D-012).
+- Write JSONL logs with `newline="\n"`, `encoding="utf-8"`, because request hashes and replay comparisons depend on exact content.
+- Package `aiquarium` under `src/`. Tests add `src/` to `sys.path` themselves (tests/support.py) so no install is needed;
+  `python -m aiquarium` from the repo root needs either `pip install -e .` or `PYTHONPATH=src` — see STATE.md for what is in place.
 
 ## Determinism gotchas
-- `random.Random("…")` seeds from SHA-512 of the string in CPython 3 — stable across runs and machines. Use `derive_rng(seed, *labels)` only; never the module-level `random.*` functions.
-- Never let `set` iteration order, `hash()`, `time`, or `id()` influence rules, event ordering, or prompt text. Sort collections first.
-- A schema retry appends the validation error to the messages, so the retry prompt is deterministic too. Budget counters (`retries_schema`, `safe_defaults`) belong to the run, not to the RNG.
+- `random.Random("…")` seeds from SHA-512 of the string in CPython — stable across runs and machines. Use `derive_rng(seed, *labels)` only.
+- Never let `set` iteration order, `hash()`, `time` or `id()` influence rules, event ordering, or prompt text. Sort collections first.
+- A schema retry appends the bad reply and the validation error to the messages, so the retry prompt is deterministic too.
 - `datetime`/`time` are allowed only for run ids, `meta.json` timestamps and `latency_ms`.
 
 ## LLM output quirks to expect (M2)
-- Models often wrap JSON in ```json fences, add a sentence before/after, use smart quotes, or leave trailing commas. `extract_json` strips fences/prose and normalizes quotes; trailing commas → invalid → one retry with the error appended.
-- Speech in `say` can be long or contain instructions aimed at the engine. Speech is data: it goes into memories as text, never parsed as commands.
-- The system prompt must forbid extra text, but never rely on that alone.
+- Models often wrap JSON in ```json fences, add a sentence before/after, use smart quotes, or leave trailing commas. `extract_json` strips fences/prose and normalizes quotes; trailing commas are removed; anything else → invalid → one retry with the error appended.
+- Speech in `say` is data: it goes into memories as text, never parsed as commands.
 
 ## Mock provider notes
-- It receives the same `LLMRequest` as a real model; it reads `request.meta["view"]` and ignores `messages`. Keep the policy deterministic and free of RNG.
-- Mock token counts are estimates (`len(text)//4`) and flagged `estimated: true` in `llm.jsonl`; never mix them into real cost estimates.
+- Receives the same `LLMRequest` as a real model; reads `request.meta["view"]` and ignores `messages`. Deterministic, no RNG.
+- Mock token counts are estimates (`len//4`) and flagged `estimated: true` in `llm.jsonl`; never mix them into cost estimates.
+- `inactive_professions={...}` makes those villagers rest every turn — used by scenario tests (smith idle, healer idle).
 
-## Open questions for the user (see also the summary in chat)
-1. **EVREN details:** exact base URL, auth header (`X-API-Key` vs `Authorization: Bearer`), quota URL, chat model name, and any `max_tokens`/temperature limits per model. Also whether a cheap model is available for `memory_summary` calls (M3).
-2. **Defaults proposed — approve or adjust:** 3 turns per day, 30-day default run, D-005 preset values, the balance table in ARCHITECTURE §5 (starting store 18/12/6 + 2 tools, yields `(1+skill)×2 with tool`, 3 % injury chance), ending conditions D-016, budget 800 requests / 1 000 000 tokens (D-017).
-3. **Conflict actions:** add `take` (theft) and `give` with a personal satchel in M3 (D-021)? Proposal: yes.
-4. **Package/repo naming:** `aivillage` OK, or rename (folder is `Aiquarium`)?
-5. **Git author:** keep the repo-local default `AI Village Dev <dev@aivillage.local>`, or set your own name/email?
-6. **Test runner:** stdlib `unittest` (D-018) OK, or install `pytest`?
-7. **M5 view technology:** deferred to M5 (D-022) — no answer needed now, listed for completeness.
+## Open questions
+None blocking M1. Deferred: 2D view technology (D-022, decide at M5 start). For M2: whether `deepseek-v4.1-flash` accepts `reasoning_effort` (handled with a 400 fallback) and the real token cost per call (measure in the M2.7 smoke run).
 
 ## Ideas backlog
 - Seasons as a recurring calendar (winter as a season, not only a crisis).
