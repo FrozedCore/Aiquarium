@@ -14,10 +14,11 @@ terminal UI, CLI, tests, balance pass.
 - M1.3: `presets.py` (strict TOML load, validation, TOML dump round trip, list/load/save, to/from dict) + `presets/{default,gentle,harsh,famine,small_band,crowded}.toml`. 38 tests pass.
 - M1.4: `world/model.py` (dataclasses, round_half_up) + `world/population.py` (profession assignment, names, personalities, create_world). 51 tests pass.
 - M1.5: `sim/events.py`, `world/rules.py` (daily need, damage, night resolution, outcome rules), `world/actions.py` (extract_json, validate_action, apply_action for produce/craft_tool/heal/rest/talk/idle, tool wear, injury). 111 tests pass.
+- M1.6: `llm/base.py` (protocol, LLMRequest/Response), `llm/budget.py` (UsageTracker, BudgetExceeded, tracker_for_run), `llm/mock.py` (deterministic policy, `inactive_professions` hook), `agents/prompt.py` (policy view + placeholder request). 136 tests pass.
 - Console output is ASCII-only (Windows console encoding).
 
 ## What is broken / gaps
 - `gh` is not installed; identity came from Git Credential Manager (`FrozedCore`), verified via the public GitHub API. Repo was created public via the GitHub API.
 
 ## Exact next step
-M1.6: `llm/base.py` + `llm/budget.py` + `llm/mock.py` (provider protocol, usage tracker, deterministic mock policy with inactive_professions hook) + tests.
+M1.7: `llm/parsing.py` (choose_action with one schema retry then rest), `llm/replay.py`, `sim/runlog.py`, `sim/engine.py` + tests (determinism, replay, budget stop, collapse).
