@@ -117,6 +117,43 @@ class ShippedPresetsTests(unittest.TestCase):
         p = load_preset("gentle")
         self.assertEqual(preset_from_dict(preset_to_dict(p)), p)
 
+    def test_dump_round_trip_with_non_default_values(self):
+        # every tunable moved away from its dataclass default must survive dump -> load
+        p = load_preset("default")
+        tuned = replace(
+            p,
+            name="tuned",
+            world=replace(
+                p.world,
+                starting_store={"food": 40, "wood": 20, "herbs": 6},
+                starting_tools=3,
+                tool_durability=5,
+                injury_damage=9,
+                hunger_work_penalty=0.3,
+                night=replace(
+                    p.world.night,
+                    food_resource="food",
+                    food_per_person=3.0,
+                    hunger_fed_recovery=20,
+                    hunger_unfed_penalty=45,
+                    health_recovery_when_rested=2,
+                    wood_resource="wood",
+                    wood_per_person=0.5,
+                    cold_damage=3,
+                    spoilage={"food": 0.1, "herbs": 0.05},
+                    hunger_harm_at=70,
+                    hunger_harm_damage=2,
+                    sharing="equal",
+                ),
+            ),
+        )
+        text = dump_preset(tuned)
+        again = preset_from_dict(tomllib.loads(text))
+        self.assertEqual(again, tuned)
+        self.assertEqual(again.world.hunger_work_penalty, 0.3)
+        self.assertEqual(again.world.night.sharing, "equal")
+        self.assertEqual(again.world.night.spoilage, {"food": 0.1, "herbs": 0.05})
+
     def test_save_and_load_by_path(self):
         p = load_preset("default")
         with tempfile.TemporaryDirectory() as d:

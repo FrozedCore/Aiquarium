@@ -342,11 +342,7 @@ def preset_from_dict(raw: Any) -> Preset:
     defaults = Preset()
 
     world_raw = _expect_dict(d.get("world", {}), "world")
-    _check_keys(
-        world_raw,
-        ("starting_store", "starting_tools", "tool_durability", "injury_damage", "night"),
-        "world",
-    )
+    _check_keys(world_raw, [f.name for f in fields(WorldSpec)], "world")
     world_flat = {k: v for k, v in world_raw.items() if k != "night"}
     world = _section_from_dict(WorldSpec, world_flat, "world")
     night = _section_from_dict(NightSpec, world_raw.get("night", {}), "night")
@@ -428,6 +424,7 @@ def preset_to_dict(preset: Preset) -> dict[str, Any]:
             "starting_tools": p.world.starting_tools,
             "tool_durability": p.world.tool_durability,
             "injury_damage": p.world.injury_damage,
+            "hunger_work_penalty": p.world.hunger_work_penalty,
             "night": asdict(p.world.night),
         },
         "difficulty": asdict(p.difficulty),

@@ -31,9 +31,15 @@ None open. On the user's go-ahead, start M2. The first real EVREN smoke run (M2.
 - `python -m aiquarium summarize 20261230-165404-42-mock --no-write --language en` rebuilds the chronicle from `events.jsonl` alone.
 - `python -m aiquarium presets` lists the six presets.
 
+## Rebalance verification (D-030, 2026-12-30, after user feedback)
+- `python scripts/balance_report.py --seeds 20` (seeds 42..61, mock): all working → 20/20 survived, 6.0 alive, end food 19, wood 46, tools 3; harmed ≤ 10 days 0/20. farming / woodcutting / smithing idle → 20/20 collapsed (median first harm day 2). healing idle → 20/20 harmed ≤ 10 days (median 2.5; alive 5.6). foraging idle → 20/20 harmed ≤ 10 days (median 7; alive 5.8).
+  Same script on a `before_v1` preset (reproduces the old engine's events exactly): all working prosperous 20/20, food 234, wood 406; smithing idle survived 20/20, 6.0 alive; woodcutting idle prosperous 20/20 (wood 0); healing idle 1/20 harmed ≤ 10 days; foraging idle 0/20 harmed ≤ 10 days.
+- Seed 15: ×1.5 before → survived, 6/6 alive, no harm; after → collapsed (2 alive: 1 dead, 3 left), unfed day 5, starvation day 6, cold day 8, first departure day 9. ×2.0 before → survived, 6 alive; after → collapse day 19, all gone, unfed day 2, starvation day 3, first departure day 6.
+- Fixed during the rebalance: `preset_to_dict` / `preset_from_dict` now carry `world.hunger_work_penalty` (a saved preset silently fell back to the default); round-trip test with non-default values added. 316 tests pass.
+- The M1 acceptance run above (run 20261230-165404-42-mock; food 234, wood 406) predates D-030 and is kept only as history; the rebalanced default is covered by `tests/test_scenarios.py` and the balance report.
+
 ## What is broken / gaps
 - EVREN provider is M2 (`run --provider evren` exits 2 with "arrives in M2"); no live API call has been made.
-- Mock-policy balance quirks are documented in `dev/NOTES.md` (partial feeding: a 2/3-fed village coasts at 0 food; smith idle → `survived`, not collapse).
 
 ## Exact next step
 M2.1 on the user's go-ahead: real prompt builder in `agents/prompt.py` (neutral rules + action catalogue generated from the preset, both awareness framings, snapshot tests), then `llm/evren.py` per D-027, `.env` loader, `quota`, stub-HTTP tests; ask the user before the first paid smoke run.
