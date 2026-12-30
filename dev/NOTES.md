@@ -37,6 +37,18 @@
 - Mock token counts are estimates (`len//4`) and flagged `estimated: true` in `llm.jsonl`; never mix them into cost estimates.
 - `inactive_professions={...}` makes those villagers rest every turn — used by scenario tests (smith idle, healer idle).
 
+## Balance observations (M1 mock scenarios, seed 42, 30 days)
+- Partial feeding is "full shares only" (`k = available × alive // need` villagers eat, a share costs `need / alive`).
+  A villager fed fraction f of nights drifts toward starvation only when `f < 35 / (40 + 35) ≈ 0.47`.
+  A village that covers ~2/3 of its need every night therefore coasts at 0 food without starving
+  (smith idle: supply 18 vs need 24 → 4 of 6 fed nightly → hunger stays 0, outcome `survived`).
+  Only a shortfall beyond half the need is lethal (famine: 6 vs 24 → collapse).
+- `rest` gives +5 health per turn (3 turns = +15/day when idle), which offsets gentle starvation damage (5/night)
+  and normal starvation damage (15/night) — a fully idle village under `normal` starves only via migration.
+- Injury rate ≈ 0.3/day at the default preset (10 physical actions × 3 %); the healer's 10 heals ≈ 150 health/month.
+- Known oddity: with the default preset a lone farmer left after everyone else leaves can subsist at 3 food/day
+  vs a need of 4 (fed 3 nights of 4 thanks to carry-over) — famine ends `completed`/`collapsed` with one survivor.
+
 ## Open questions
 None blocking M1. Deferred: 2D view technology (D-022, decide at M5 start). For M2: whether `deepseek-v4.1-flash` accepts `reasoning_effort` (handled with a 400 fallback) and the real token cost per call (measure in the M2.7 smoke run).
 
