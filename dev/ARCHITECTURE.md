@@ -39,6 +39,7 @@ Aiquarium/
 │   ├── config.py          LLMConfig, BudgetConfig, Config, load_config(), resolve_budget()
 │   ├── presets.py         Preset dataclasses, load/save/list, validate, TOML dump, to/from dict
 │   ├── setup_wizard.py    interactive custom setup → Preset (optionally saved as a preset)
+│   ├── chronicler.py      (D-029) observer-only daily summary: compute_day_facts(), render_day_summary() (tr/en), Chronicler
 │   ├── rng.py             derive_rng(seed, *labels)
 │   ├── world/
 │   │   ├── model.py       WorldState, Village, Villager, Personality, Relationship, MemoryEntry
@@ -248,7 +249,8 @@ class LLMProvider(Protocol):
 
 `runs/<YYYYMMDD-HHMMSS>-<seed>-<provider>/` (suffix `-2`, `-3`… if the directory exists):
 
-- `meta.json`: `run_id`, `started_at` (UTC ISO), `seed`, `code_version`, `prompt_version`, `python`, `provider`, `model`, `preset_name`, `preset` (full dict → replay does not depend on the preset file any more), `llm` (`temperature`, `max_tokens`, `schema_retries`), `budget` (resolved ints).
+- `meta.json`: `run_id`, `started_at` (UTC ISO), `seed`, `code_version`, `prompt_version`, `python`, `provider`, `model`, `preset_name`, `preset` (full dict → replay does not depend on the preset file any more), `llm` (`temperature`, `max_tokens`, `schema_retries`, `awareness`), `budget` (resolved ints), `chronicler` (`enabled`, `language`).
+- `summaries/day_NN.md`: the chronicler's daily summary (facts + narrative section), written after each day when the chronicler is enabled (D-029).
 - `events.jsonl`: `{"seq", "day", "turn", "type", "actor", "payload"}` (`turn = -1` for night/day-level events, `day = 0` for run-level).
 - `llm.jsonl`: `{"seq", "day", "turn", "villager", "purpose", "attempt", "request_hash", "messages", "temperature", "max_tokens", "response": {"text","prompt_tokens","completion_tokens","model","finish_reason","latency_ms","estimated"}, "valid", "error"}`.
 - `usage.json`: the usage report.
@@ -298,14 +300,28 @@ Villagers learn only observable signs (dry fields, cold, smoke, coughing), never
 - **CLI**: `presets` lists all; `run --provider mock --days 1 --quiet` exits 0 and writes a run dir; `replay` exits 0 on a fresh run; `run --provider evren` exits with the M2 message; wizard with scripted answers returns a modified preset and can save it.
 - **Scenarios** (`test_scenarios.py`): default 30-day mock run → `prosperous`, all alive, food stock grows; the other shipped presets complete (`gentle`/`small_band` prosperous, `harsh`/`crowded` survived); smith idling (mock `inactive_professions={"smithing"}`) → 0 tools crafted, tools and food fall to 0, outcome drops to `survived`; healer idling → 0 heals, injuries recover only through nightly rest; `gentle` + total scarcity (empty store, no tools, zero yields) → nobody dies or leaves and health never drops below the floor 10; the same scarcity with death enabled → `collapsed`; `famine` → `collapsed` with departures.
 - **Prompts** (`test_prompt.py`): unaware prompts contain none of the forbidden meta-words for every villager of every shipped preset; aware prompts say "simulation"; both carry the JSON contract; only the system message differs between modes.
-- **Core independence**: AST scan of `world/`, `agents/`, `llm/`, `sim/` for imports of `aiquarium.ui` / `ui` → none.
+- **Chronicler** (`test_chronicler.py`): `compute_day_facts` on synthetic logs (store/tools carry-over, production/spending aggregation with seqs, injuries, failed actions, night meal, starvation, deaths, departures, end state, mid-day collapse without `day_ended`); render snapshots in tr and en; `Chronicler.end_day`; engine writes `summaries/day_NN.md`, calls `ui.day_summary`, records `meta.chronicler`; same-seed runs with and without a chronicler are byte-identical (observer only); CLI `--no-chronicler`, `--language`, `summarize` rebuilds from `events.jsonl`.
+- **Core independence**: AST scan of `world/`, `agents/`, `llm/`, `sim/` for imports of `aiquarium.ui` / `ui` → none, and for imports of the `chronicler` → none (D-029: nothing it writes can reach a prompt).
 
-## 14. What exists when
+## 14. Chronicler (D-029, observer only)
+
+`aiquarium/chronicler.py` watches the event stream and writes a daily summary (`runs/<id>/summaries/day_NN.md` + terminal via `ui.day_summary(text)`).
+
+- **Observer only**: the engine calls `chronicler.observe(event_dict)` for every emitted event and `chronicler.end_day(day)` after `day_ended` (also on a mid-day collapse). Nothing flows back: `world/`, `agents/`, `llm/`, `sim/` never import the chronicler, and same-seed runs with and without one are byte-identical.
+- **Input**: the day's full event log — including the true state (store, tools, health, hunger, alive/dead/left, tracked from events) and every `speech` event (captured in `DayFacts.speech` for the M2 narrative).
+- **Part 1 — facts (M1, code only, no LLM)**: `compute_day_facts(events) -> list[DayFacts]`; `render_facts(facts, language)`. Lines: store start → end with net change; tools start → end (crafted/broken); production per villager and resource; spending per villager/resource/action; the night meal (need, eaten, resource, fed, unfed); night health (starvation, recovery); injuries; deaths; departures; failed actions; theft/gift/trade categories (rendered only when their events exist — M3); end-of-day state (alive/total, per-villager health/hunger). Every line cites the event ids it came from (`[#12, #13]`), and the section ends with the day's event range.
+- **Part 2 — narrative (M2)**: an LLM call per day with the day's full log → short prose (who lied to whom, conflicts, alliances, relationship changes — lies and relationship analysis are detailed in M3); every claim cites event ids; uncertain cases are marked uncertain; a lie is a statement contradicting what the speaker actually knew. M1 renders a placeholder line.
+- **Language & model**: `[chronicler] enabled = true`, `language = "tr"` (default; `"en"` supported), `model = ""` (narrative model, M2; empty = `[llm].model`). Labels live in a code catalogue (`_LABELS`). Summary output is deterministic for a given log and language.
+- **Terminal safety**: `ui.terminal.print_safe()` prints Turkish natively on a console whose encoding supports it, and folds to ASCII on non-UTF-8 pipes/redirects (e.g. Git Bash on a cp1254 Windows box) so nothing is mojibake.
+- **Off / later**: `[chronicler] enabled = false` or `run --no-chronicler`; `run --language tr|en`; `python -m aiquarium summarize <run_id|path> [--language tr|en] [--no-write]` rebuilds the summaries of a saved run from `events.jsonl` alone.
+- **Schedule**: facts M1 · narrative M2 · lie detection, relationship analysis and theft/gift/trade facts M3.
+
+## 15. What exists when
 
 | Milestone | New modules |
 |---|---|
-| M1 | config, presets (+ presets/*.toml), setup_wizard, rng, world/{model,population,actions,rules}, agents/prompt (placeholder), llm/{base,parsing,mock,replay,budget}, sim/{engine,events,runlog}, ui/terminal, cli (run, replay, presets), config.toml, pyproject.toml, .env.example |
-| M2 | llm/evren (Bearer, pacing, Retry-After, reasoning_effort, terms/models/quota helpers), full agents/prompt, cli quota |
-| M3 | world/perception, agents/memory, satchel + take/give, cli inspect |
+| M1 | config, presets (+ presets/*.toml), setup_wizard, chronicler (facts), rng, world/{model,population,actions,rules}, agents/prompt (awareness framings), llm/{base,parsing,mock,replay,budget}, sim/{engine,events,runlog}, ui/terminal, cli (run, replay, summarize, presets), config.toml, pyproject.toml, .env.example |
+| M2 | llm/evren (Bearer, pacing, Retry-After, reasoning_effort, terms/models/quota helpers), full agents/prompt, chronicler narrative, cli quota |
+| M3 | world/perception, agents/memory, satchel + take/give, chronicler lies/relationships + theft/gift/trade facts, cli inspect |
 | M4 | world/crises, sickness fields |
 | M5 | ui/view2d, cli view |

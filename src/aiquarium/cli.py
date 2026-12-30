@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from aiquarium import __version__
+from aiquarium.chronicler import Chronicler, compute_day_facts, render_day_summary
 from aiquarium.config import ConfigError, load_config
 from aiquarium.llm.mock import MockProvider
 from aiquarium.presets import (
@@ -22,7 +23,7 @@ from aiquarium.setup_wizard import custom_setup
 from aiquarium.sim import runlog
 from aiquarium.sim.engine import Engine, RunResult
 from aiquarium.sim.replay import replay_run
-from aiquarium.ui.terminal import TerminalUI, format_usage_report
+from aiquarium.ui.terminal import TerminalUI, format_usage_report, print_safe
 
 DESCRIPTION = "Aiquarium - AI Village: an LLM-driven medieval village survival simulation."
 
@@ -45,12 +46,20 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--population", type=int, help=f"override the preset population ({MIN_POPULATION}-{MAX_POPULATION})")
     run_p.add_argument("--custom", action="store_true", help="interactive custom setup before the run")
     run_p.add_argument("--quiet", action="store_true", help="print only day summaries, deaths, departures and the final report")
+    run_p.add_argument("--no-chronicler", action="store_true", help="do not write or show the daily chronicle summary (D-029)")
+    run_p.add_argument("--language", choices=("tr", "en"), help="summary language; default: config.toml [chronicler].language (tr)")
     run_p.add_argument("--config", help="path to config.toml (default: ./config.toml if present)")
 
     replay_p = sub.add_parser("replay", help="replay a recorded run offline and verify it reproduces the events")
     replay_p.add_argument("run", help="run id (looked up in --runs-dir) or path to a run directory")
     replay_p.add_argument("--runs-dir", default="runs", help="where to look up run ids (default: runs)")
     replay_p.add_argument("--quiet", action="store_true", help="print only the verdict")
+
+    sum_p = sub.add_parser("summarize", help="build and print the daily chronicle for a saved run (code-built facts, no API calls)")
+    sum_p.add_argument("run", help="run id (looked up in --runs-dir) or path to a run directory")
+    sum_p.add_argument("--runs-dir", default="runs", help="where to look up run ids (default: runs)")
+    sum_p.add_argument("--language", choices=("tr", "en"), help="summary language; default: config.toml [chronicler].language (tr)")
+    sum_p.add_argument("--no-write", action="store_true", help="print only; do not write summaries/day_NN.md into the run directory")
 
     sub.add_parser("presets", help="list the available presets")
     return parser
@@ -117,14 +126,20 @@ def cmd_run(args: argparse.Namespace) -> int:
         preset = replace(preset, population=replace(preset.population, count=args.population))
     preset = validate_preset(preset)
 
+    language = args.language or cfg.chronicler.language
+    chronicler_on = cfg.chronicler.enabled and not args.no_chronicler
+    chronicler = Chronicler(language=language) if chronicler_on else None
+
     provider = MockProvider()
     print(
         f"Aiquarium run | preset {preset.name} | seed {preset.run.seed} | provider mock ({provider.model_name}) | "
         f"{preset.population.count} villagers, {preset.run.days} days, {len(preset.run.turns)} turns/day | "
-        f"awareness {cfg.llm.awareness}"
+        f"awareness {cfg.llm.awareness} | chronicler {language if chronicler_on else 'off'}"
     )
     ui = TerminalUI(quiet=args.quiet)
-    engine = Engine(preset, cfg.llm, cfg.budget, provider, seed=preset.run.seed, runs_dir=cfg.runs_dir, ui=ui)
+    engine = Engine(
+        preset, cfg.llm, cfg.budget, provider, seed=preset.run.seed, runs_dir=cfg.runs_dir, ui=ui, chronicler=chronicler
+    )
     result = engine.run()
     print(_result_text(result, preset))
     print(format_usage_report(result.usage))
@@ -132,6 +147,27 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"Run log: {result.run_dir}")
         print(f"Replay:  python -m aiquarium replay {result.run_id}")
     return 0 if result.reason in ("completed", "collapse") else 1
+
+
+def cmd_summarize(args: argparse.Namespace) -> int:
+    run_dir = runlog.resolve_run_dir(args.run, args.runs_dir)
+    language = args.language or load_config(None).chronicler.language
+    events = runlog.read_jsonl(run_dir / "events.jsonl")
+    days = compute_day_facts(events)
+    if not days:
+        print("no day events found in this run")
+        return 1
+    print_safe(sys.stdout, f"Chronicle for {run_dir.name}: {len(days)} day(s), language {language}")
+    for facts in days:
+        text = render_day_summary(facts, language)
+        if not args.no_write:
+            path = run_dir / "summaries" / f"day_{facts.day:02d}.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+        print_safe(sys.stdout, "")
+        print_safe(sys.stdout, text.rstrip("\n"))
+    return 0
 
 
 def cmd_replay(args: argparse.Namespace) -> int:
@@ -155,6 +191,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return cmd_run(args)
         if args.command == "replay":
             return cmd_replay(args)
+        if args.command == "summarize":
+            return cmd_summarize(args)
         if args.command == "presets":
             return cmd_presets(args)
     except (ConfigError, PresetError, FileNotFoundError) as exc:

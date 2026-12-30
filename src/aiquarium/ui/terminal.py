@@ -15,6 +15,32 @@ def _store_text(store: dict[str, int]) -> str:
     return ", ".join(f"{name} {amount}" for name, amount in store.items())
 
 
+_TURKISH_FOLD = str.maketrans("ıİşŞğĞüÜöÖçÇâîû", "iIsSgGuUoOcCaiu")
+
+
+def print_safe(stream: Any, text: str = "") -> None:
+    """Print text that may contain Turkish characters.
+
+    Falls back to an ASCII transliteration when the stream cannot encode the text (e.g. a cp1252
+    console) and on non-UTF-8 pipes/redirects (e.g. Git Bash on a cp1254 Windows box, where the
+    reader expects UTF-8). A real console keeps its own encoding and shows Turkish properly.
+    """
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    fold = False
+    try:
+        text.encode(encoding)
+    except (UnicodeEncodeError, LookupError):
+        fold = True
+    if not fold:
+        is_tty = bool(getattr(stream, "isatty", lambda: False)())
+        normalized = encoding.lower().replace("_", "-")
+        if not is_tty and normalized not in ("utf-8", "utf8"):
+            fold = True
+    if fold:
+        text = text.translate(_TURKISH_FOLD)
+    print(text, file=stream)
+
+
 class TerminalUI:
     def __init__(self, out: Any = None, quiet: bool = False) -> None:
         self.out = out if out is not None else sys.stdout
@@ -26,6 +52,15 @@ class TerminalUI:
 
     def _p(self, line: str = "") -> None:
         print(line, file=self.out)
+
+    def day_summary(self, text: str) -> None:
+        """Called by the engine after each day (D-029): show the chronicle summary.
+
+        Printed in quiet mode too: the summary is the compact day view. Falls back to ASCII
+        when the console encoding cannot show Turkish characters.
+        """
+        self._p("")
+        print_safe(self.out, text.rstrip("\n"))
 
     def _who(self, villager_id: str) -> str:
         name = self._names.get(villager_id, villager_id)

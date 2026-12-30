@@ -22,13 +22,15 @@ mock provider, engine loop, run log, replay provider, terminal UI, CLI `run`/`re
 - [x] 1.7 `sim/engine.py`, `sim/events.py`, `sim/runlog.py`, `llm/parsing.py`, `llm/replay.py`: loop over preset turns, seeded order, events, `runs/<id>/` artifacts (meta with the full preset), one schema retry then `rest`, replay with request-hash verification. Tests: same-seed byte-identical `events.jsonl`; replay reproduces events with zero provider calls; tampered log → mismatch.
 - [x] 1.8 `ui/terminal.py` + `cli.py` (`run`, `replay`, `presets`) + `setup_wizard.py`: readable village log, `--quiet`, final usage report; `run --custom` interactive wizard with "save as preset"; `--preset`, `--seed`, `--days`, `--population` overrides. Tests (CLI + scripted wizard).
 - [x] 1.9 Balance pass: run the scenario suite, tune `presets/*.toml`, keep tests green. Scenario tests: `default` 30 days → prosperous; smith idle → no tools crafted, tools and food fall to 0, outcome drops to survived; healer idle → 0 heals, injuries recover only by nightly rest; `gentle` + total scarcity → nobody dies or leaves, health never below the floor; `famine` → collapsed with departures; core imports no `ui`.
-- [ ] 1.10 M1 acceptance run recorded in `dev/STATE.md`; all checkboxes ticked.
+- [x] 1.10 Chronicler, code-built facts (D-029): `aiquarium/chronicler.py` — observer-only `Chronicler`, `compute_day_facts` / `render_day_summary` (Turkish default, English), `runs/<id>/summaries/day_NN.md`, terminal `day_summary`, `[chronicler] enabled/language/model` config, `run --no-chronicler` / `--language`, `summarize` command for saved logs; theft/gift/trade categories reserved for M3 events. Tests.
+- [ ] 1.11 M1 acceptance run recorded in `dev/STATE.md`; all checkboxes ticked.
 
 **Command to see it working:**
 `python -m aiquarium run --provider mock --days 30`
 → prints the 30-day village log, the outcome (`prosperous` / `survived` / `collapsed`), store totals and the usage report;
 `python -m aiquarium replay runs/<run_id>` reproduces the same log; `python -m aiquarium presets` lists the presets;
-`python -m aiquarium run --custom` walks through a custom setup; `python -m unittest discover -s tests -v` is green.
+`python -m aiquarium run --custom` walks through a custom setup; `python -m aiquarium summarize runs/<run_id>` rebuilds the daily chronicle from a saved log;
+`python -m unittest discover -s tests -v` is green. Each day also prints its chronicle summary (Turkish by default) and saves it to `runs/<id>/summaries/day_NN.md`.
 
 **Acceptance criteria**
 - Mock run needs no network; two runs with the same seed give identical `events.jsonl`; replay reproduces them without API calls.
@@ -47,7 +49,8 @@ Build: real prompt builder, EVREN HTTP provider per D-027, `.env` loader, quota 
 - [ ] 2.5 Budget: graceful `budget` ending, full usage report (by purpose, retries, invalid outputs, safe defaults). Tests.
 - [ ] 2.6 `ReplayProvider` request-hash verification and clear mismatch report. Tests.
 - [ ] 2.7 First real smoke run (verify `/models`, then 2 days, small population) — **ask the user first; costs credits**. Record cost in `dev/NOTES.md`.
-- [ ] 2.8 Record the M2 acceptance run in `dev/STATE.md`.
+- [ ] 2.8 Chronicler narrative (D-029): after each day's facts, one LLM call receiving that day's full event log (true world state + everything villagers said) → short narrative in the configured language (default Turkish) and `[chronicler] model` (empty = `[llm].model`); every claim cites event ids from the log, uncertain cases are marked as uncertain; appended under the Narrative heading of `summaries/day_NN.md` and shown in the terminal; deterministic fallback line when the budget is exhausted.
+- [ ] 2.9 Record the M2 acceptance run in `dev/STATE.md`.
 
 **Command to see it working:**
 `python -m aiquarium quota` and `python -m aiquarium run --provider evren --days 2`
@@ -73,6 +76,7 @@ Build: locations and perception, memory log with recall budget and summarization
 - [ ] 3.8 Mock conversation policy for offline demos.
 - [ ] 3.9 Rumors and lies with a scripted stub provider: a told claim stays hearsay, can travel A→B→C, and is never stored as fact.
 - [ ] 3.10 Record the M3 acceptance run in `dev/STATE.md`.
+- [ ] 3.11 Chronicler analysis (D-029): lie detection — a lie is a statement that contradicts what the speaker actually knew, an honest mistake is not a lie — and relationship-change analysis (conflicts, alliances) in the narrative; theft/gift/trade facts filled from `take`/`give` events; every claim cites event ids, uncertain cases marked as uncertain. Tests with scripted logs.
 
 **Command to see it working:**
 `python -m aiquarium run --provider mock --days 10` then `python -m aiquarium inspect runs/<run_id> --villager <name>`
@@ -121,6 +125,22 @@ Build: a read-only viewer over `events.jsonl`; technology chosen at M5 start (D-
 **Acceptance criteria**
 - The view renders any M1+ run directory without re-running the simulation or calling an API.
 - Removing `src/aiquarium/ui/view2d.py` leaves all tests and `run`/`replay` working.
+
+## Chronicler — observer-only daily summary (D-029)
+
+A chronicler watches each day and writes a short summary so the full log does not have to be read.
+Nothing it writes ever reaches a villager's prompt, memory or state.
+
+| Part | Built by | Milestone |
+|---|---|---|
+| Facts: resource flows, tools, meals, injuries, deaths, departures, failed actions, state; thefts/gifts/trades once those events exist (M3) | code from the event log, no LLM, event ids cited | M1 |
+| Narrative: what happened that day, in the configured language (default Turkish) | LLM, one call per day, claims cite event ids, uncertain cases marked | M2 |
+| Lie detection (a lie contradicts what the speaker actually knew; honest mistakes are not lies) and relationship-change analysis (conflicts, alliances) | LLM on the day's full log, citations required | M3 |
+
+- Output: shown in the terminal after each day and saved to `runs/<id>/summaries/day_NN.md`.
+- Settings: `[chronicler] enabled` (default true), `language` (`tr` default, `en`), `model` (empty = `[llm].model`); CLI `run --no-chronicler`, `run --language`.
+- Saved logs: `python -m aiquarium summarize <run_id|path> [--language tr|en] [--no-write]` rebuilds the summaries offline.
+- Invariant: same seed with and without a chronicler → byte-identical events and LLM calls.
 
 ## Backlog / ideas (not scheduled)
 - Longer-term seasons cycle with a year length (winter as a season rather than a crisis).

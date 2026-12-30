@@ -106,6 +106,7 @@ def night_resolution(state: WorldState, preset: Preset, day: int) -> list[Event]
             day=day,
             need=need,
             food_used=food_used,
+            resource=food_res,
             fed=fed,
             unfed=unfed,
             hunger={v.id: v.hunger for v in living},

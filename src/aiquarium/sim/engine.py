@@ -55,6 +55,7 @@ class Engine:
         runs_dir: str | Path = "runs",
         ui: Any | None = None,
         write_log: bool = True,
+        chronicler: Any | None = None,
     ) -> None:
         self.preset = preset
         self.llm = llm
@@ -64,6 +65,8 @@ class Engine:
         self.runs_dir = Path(runs_dir)
         self.ui = ui
         self.write_log = write_log
+        # Observer only (D-029): the engine hands it every event and gets daily summary text back.
+        self.chronicler = chronicler
         self.usage: UsageTracker = tracker_for_run(budget, preset.population.count, len(preset.run.turns), preset.run.days)
         self.model_name = getattr(provider, "model_name", llm.model)
         self._llm_seq = 0
@@ -102,6 +105,10 @@ class Engine:
                 "budget": {
                     "max_requests": self.usage.max_requests,
                     "max_total_tokens": self.usage.max_total_tokens,
+                },
+                "chronicler": {
+                    "enabled": self.chronicler is not None,
+                    "language": getattr(self.chronicler, "language", None),
                 },
             }
             self._run_log = runlog.RunLog(self._run_dir, meta)
@@ -163,6 +170,7 @@ class Engine:
                     for event in self._act(state, villager_id, day, turn):
                         self._emit(event)
                 if not state.living():
+                    self._finalize_day(day)
                     return "collapse"
             state.turn = -1
             for event in night_resolution(state, preset, day):
@@ -180,6 +188,7 @@ class Engine:
                 )
             )
             self._days_completed = day
+            self._finalize_day(day)
             if not state.living():
                 return "collapse"
         return "completed"
@@ -282,8 +291,25 @@ class Engine:
             error=error,
         )
 
+    def _finalize_day(self, day: int) -> None:
+        """Ask the chronicler for the day's summary; save it and show it (observer only)."""
+        if self.chronicler is None:
+            return
+        summary = self.chronicler.end_day(day)
+        if not summary:
+            return
+        if self._run_dir is not None:
+            path = self._run_dir / "summaries" / f"day_{day:02d}.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(summary if summary.endswith("\n") else summary + "\n")
+        if self.ui is not None and hasattr(self.ui, "day_summary"):
+            self.ui.day_summary(summary)
+
     def _emit(self, event: Event) -> None:
         if self._run_log is not None:
             self._run_log.event(event)
+        if self.chronicler is not None:
+            self.chronicler.observe(event.to_dict())
         if self.ui is not None:
             self.ui.handle(event)

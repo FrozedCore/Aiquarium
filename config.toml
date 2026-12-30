@@ -24,3 +24,9 @@ schema_retries = 1          # extra attempts when the reply is not a valid actio
 #   max_requests = 3 * calls + 50        max_total_tokens = 6000 * calls
 max_requests = "auto"
 max_total_tokens = "auto"
+
+[chronicler]
+# Observer-only daily summary (D-029): facts by code, narrative by the LLM (M2).
+enabled = true              # false = no daily summaries (same as run --no-chronicler)
+language = "tr"             # summary language: "tr" (Turkish, default) | "en"
+model = ""                  # model for the narrative part (M2); empty = [llm].model

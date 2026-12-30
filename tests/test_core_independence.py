@@ -36,6 +36,12 @@ class CoreIndependenceTests(unittest.TestCase):
         offenders = [(str(p.relative_to(SRC)), n) for p in files for n in imported_names(p) if touches_ui(n)]
         self.assertEqual(offenders, [])
 
+    def test_villager_facing_code_never_imports_the_chronicler(self):
+        # D-029: the chronicler is an observer; nothing it writes may reach prompts or memory.
+        files = [p for pkg in CORE_PACKAGES for p in sorted((SRC / pkg).rglob("*.py"))]
+        offenders = [(str(p.relative_to(SRC)), n) for p in files for n in imported_names(p) if "chronicler" in n]
+        self.assertEqual(offenders, [])
+
     def test_ui_module_lives_outside_the_core(self):
         self.assertTrue((SRC / "ui" / "terminal.py").is_file())
         for pkg in CORE_PACKAGES:

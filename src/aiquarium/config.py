@@ -44,16 +44,27 @@ class BudgetConfig:
 
 
 @dataclass(frozen=True)
+class ChroniclerConfig:
+    """Observer-only daily summary settings (D-029)."""
+
+    enabled: bool = True
+    language: str = "tr"  # "tr" (Turkce, default) | "en"
+    model: str = ""  # narrative model (M2); empty = use [llm].model
+
+
+@dataclass(frozen=True)
 class Config:
     llm: LLMConfig = field(default_factory=LLMConfig)
     budget: BudgetConfig = field(default_factory=BudgetConfig)
+    chronicler: ChroniclerConfig = field(default_factory=ChroniclerConfig)
     preset: str = "default"
     runs_dir: str = "runs"
     path: str | None = None  # file it was loaded from; None = built-in defaults
 
 
-_TOP_KEYS = {"run", "llm", "budget"}
+_TOP_KEYS = {"run", "llm", "budget", "chronicler"}
 _RUN_KEYS = {"preset", "runs_dir"}
+_CHRONICLER_KEYS = {"enabled", "language", "model"}
 _LLM_KEYS = {
     "provider",
     "base_url",
@@ -123,6 +134,12 @@ def validate_config(cfg: Config) -> Config:
         raise ConfigError("run.preset must not be empty")
     if not cfg.runs_dir.strip():
         raise ConfigError("run.runs_dir must not be empty")
+    if not isinstance(cfg.chronicler.enabled, bool):
+        raise ConfigError(f"chronicler.enabled: expected true/false, got {cfg.chronicler.enabled!r}")
+    if cfg.chronicler.language not in ("tr", "en"):
+        raise ConfigError(f'chronicler.language: expected "tr" or "en", got {cfg.chronicler.language!r}')
+    if not isinstance(cfg.chronicler.model, str):
+        raise ConfigError(f"chronicler.model: expected a string, got {cfg.chronicler.model!r}")
     return cfg
 
 
@@ -147,6 +164,7 @@ def load_config(path: str | Path | None = None) -> Config:
     run_t = _check_keys(data.get("run", {}), _RUN_KEYS, f"{p} [run]")
     llm_t = _check_keys(data.get("llm", {}), _LLM_KEYS, f"{p} [llm]")
     budget_t = _check_keys(data.get("budget", {}), _BUDGET_KEYS, f"{p} [budget]")
+    chronicler_t = _check_keys(data.get("chronicler", {}), _CHRONICLER_KEYS, f"{p} [chronicler]")
 
     llm_defaults = LLMConfig()
     llm_kwargs: dict[str, Any] = {}
@@ -171,10 +189,18 @@ def load_config(path: str | Path | None = None) -> Config:
         ),
     )
 
+    chronicler_defaults = ChroniclerConfig()
+    chronicler = ChroniclerConfig(
+        enabled=chronicler_t.get("enabled", chronicler_defaults.enabled),
+        language=chronicler_t.get("language", chronicler_defaults.language),
+        model=chronicler_t.get("model", chronicler_defaults.model),
+    )
+
     return validate_config(
         Config(
             llm=llm,
             budget=budget,
+            chronicler=chronicler,
             preset=str(run_t.get("preset", "default")),
             runs_dir=str(run_t.get("runs_dir", "runs")),
             path=str(p),

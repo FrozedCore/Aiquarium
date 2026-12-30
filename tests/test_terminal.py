@@ -11,7 +11,7 @@ from aiquarium.llm.mock import MockProvider
 from aiquarium.presets import load_preset
 from aiquarium.sim.engine import Engine
 from aiquarium.sim.events import new_event
-from aiquarium.ui.terminal import TerminalUI, format_usage_report
+from aiquarium.ui.terminal import TerminalUI, format_usage_report, print_safe
 from aiquarium.world.model import WorldState
 
 ROSTER = {
@@ -209,6 +209,52 @@ class IntegrationTests(unittest.TestCase):
         text = format_usage_report(t.report("evren", "deepseek-v4.1-flash"))
         self.assertIn("exhausted: YES", text)
         self.assertNotIn("estimated", text)
+
+
+class PrintSafeAndSummaryTests(unittest.TestCase):
+    def test_print_safe_keeps_text_when_encoding_allows(self):
+        buf = io.StringIO()
+        print_safe(buf, "gün günlüğü")
+        self.assertEqual(buf.getvalue(), "gün günlüğü\n")
+
+    def test_print_safe_folds_turkish_for_a_cp1252_console(self):
+        class Cp1252Stream(io.StringIO):
+            encoding = "cp1252"
+
+        buf = Cp1252Stream()
+        print_safe(buf, "1. gün günlüğü (sağlık/açlık)")
+        self.assertEqual(buf.getvalue(), "1. gun gunlugu (saglik/aclik)\n")
+
+    def test_print_safe_folds_on_non_utf8_pipes_even_if_encodable(self):
+        class Cp1254Pipe(io.StringIO):
+            encoding = "cp1254"
+
+            def isatty(self):
+                return False
+
+        buf = Cp1254Pipe()
+        print_safe(buf, "1. gün günlüğü")
+        self.assertEqual(buf.getvalue(), "1. gun gunlugu\n")
+
+    def test_print_safe_keeps_turkish_for_a_real_profile_console(self):
+        class Cp1254Console(io.StringIO):
+            encoding = "cp1254"
+
+            def isatty(self):
+                return True
+
+        buf = Cp1254Console()
+        print_safe(buf, "1. gün günlüğü")
+        self.assertEqual(buf.getvalue(), "1. gün günlüğü\n")
+
+    def test_terminal_day_summary_prints_even_in_quiet_mode(self):
+        for quiet in (False, True):
+            out = io.StringIO()
+            ui = TerminalUI(out=out, quiet=quiet)
+            ui.day_summary("# 1. gün günlüğü\n\n## Olgular\n- Ambar: yiyecek 54 -> 60 (+6)\n")
+            self.assertIn("## Olgular", out.getvalue())
+            self.assertIn("gün günlüğü", out.getvalue())
+            self.assertTrue(out.getvalue().startswith("\n"))
 
 
 if __name__ == "__main__":

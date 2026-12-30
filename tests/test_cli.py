@@ -82,8 +82,14 @@ class RunCommandTests(CliTestCase):
         self.assertIn("budget caps: requests", out)
         self.assertIn("Replay:  python -m aiquarium replay", out)
         self.assertNotIn("--- Day 1 ---", out)  # quiet: no per-turn log
-        self.assertTrue(out.isascii())
-        self.assertEqual({p.name for p in run_dir.iterdir()}, {"meta.json", "events.jsonl", "llm.jsonl", "usage.json"})
+        # the default chronicler summary (Turkish) is shown even in quiet mode (D-029)
+        self.assertIn("chronicler tr", out)
+        self.assertIn("## Olgular", out)
+        self.assertIn("## Anlatı", out)
+        self.assertTrue((run_dir / "summaries" / "day_01.md").is_file())
+        self.assertEqual(
+            {p.name for p in run_dir.iterdir() if p.is_file()}, {"meta.json", "events.jsonl", "llm.jsonl", "usage.json"}
+        )
 
     def test_full_log_shows_turns_and_nights(self):
         _, out, _ = self.run_once("--days", "1")

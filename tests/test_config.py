@@ -31,6 +31,10 @@ class LoadConfigTests(unittest.TestCase):
         self.assertEqual(cfg.llm.request_delay_s, 5.0)
         self.assertEqual(cfg.llm.schema_retries, 1)
         self.assertEqual(cfg.llm.awareness, "unaware")
+        # chronicler defaults (D-029)
+        self.assertTrue(cfg.chronicler.enabled)
+        self.assertEqual(cfg.chronicler.language, "tr")
+        self.assertEqual(cfg.chronicler.model, "")
         self.assertIsNone(cfg.budget.max_requests)  # "auto"
         self.assertIsNone(cfg.budget.max_total_tokens)
         self.assertEqual(cfg.preset, "default")
@@ -69,6 +73,14 @@ class LoadConfigTests(unittest.TestCase):
         cfg = load_config(write_toml("[llm]\nawareness = 'aware'\n"))
         self.assertEqual(cfg.llm.awareness, "aware")
 
+    def test_chronicler_table(self):
+        cfg = load_config(write_toml('[chronicler]\nenabled = false\nlanguage = "en"\nmodel = "cheap-model"\n'))
+        self.assertFalse(cfg.chronicler.enabled)
+        self.assertEqual(cfg.chronicler.language, "en")
+        self.assertEqual(cfg.chronicler.model, "cheap-model")
+        self.assertEqual(Config().chronicler.language, "tr")
+        self.assertTrue(Config().chronicler.enabled)
+
     def test_integer_budget_caps(self):
         p = write_toml("[budget]\nmax_requests = 500\nmax_total_tokens = 123456\n")
         cfg = load_config(p)
@@ -87,6 +99,9 @@ class LoadConfigTests(unittest.TestCase):
             "[llm]\nmax_tokens = 0",
             "[llm]\nreasoning_effort = 'max'",
             "[llm]\nawareness = 'curious'",
+            '[chronicler]\nlanguage = "fr"',
+            '[chronicler]\nenabled = "yes"',
+            "[chronicler]\nunknown_key = 1",
             "[llm]\nrequest_delay_s = -1.0",
             "[llm]\nrequest_timeout_s = 0.0",
             "[llm]\nmax_transport_retries = -1",

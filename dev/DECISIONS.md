@@ -256,3 +256,18 @@ Never edit an old decision silently. To change one, add a new entry that superse
   - The effective value is stored in every run's `meta.json` under `llm.awareness`. Replay reads it from there, so a recorded `aware` run replays with the `aware` prompt and its request hashes still match.
 - **Reason:** User instruction 2026-12-30: compare villager behaviour with and without awareness on the same seed, default `"unaware"` so prompts stay in-world.
 - **Rejected:** making awareness a preset field (it is an experiment knob of the model interface, not a village rule); wording the JSON contract in in-world prose (no clean in-world way to ask for JSON; accepted as interface text).
+
+## D-029 — Chronicler: an observer-only daily summary (facts in M1, LLM narrative in M2, lies and relationships in M3)
+- **Date:** 2026-12-30
+- **Status:** accepted (user instruction, 2026-12-30); M1 slice (code-built facts) implemented in M1
+- **Decision:** A **chronicler** watches each day and writes a short daily summary so the user does not have to read the full log.
+  - **Observer only.** It reads events; nothing it writes may reach any villager's prompt, memory or state. Enforced by tests: `world/` and `agents/` never import the chronicler; the same seed with and without a chronicler gives byte-identical `events.jsonl` and `llm.jsonl`.
+  - **Input.** After each day it receives that day's full event log — including the true world state (store, tools, health, hunger, alive/dead/left) and everything villagers said (`speech` events).
+  - **Output — two parts**, written to `runs/<id>/summaries/day_NN.md` and shown in the terminal after each day:
+    1. **Facts**, built by code from the event log, no LLM: resource flows (produced and spent, store start → end), tools crafted and broken, the night meal (need, eaten, fed, unfed), night health changes (starvation, recovery), injuries, deaths, departures, failed actions, end-of-day state — every line cites the event ids it comes from (`[#12, #13]`). Categories **thefts, gifts, trades** exist in the fact structure and render once their events exist (M3 `take`/`give`).
+    2. **Narrative**, written by the LLM (M2): short prose on who lied to whom, conflicts, alliances and relationship changes. A **lie** is a statement that contradicts what the speaker actually knew — an honest mistake is not a lie. Every claim must cite event ids from the log; uncertain cases must be marked as uncertain. (In M1 the narrative section is a placeholder line.)
+  - **Settings.** `[chronicler] enabled = true | false`, `language = "tr" | "en"` (default `"tr"`, Turkish; the facts text is translated by a code catalogue), `model = ""` (narrative model, M2; empty = `[llm].model`). CLI: `run --no-chronicler`, `run --language tr|en`. Effective values are stored in `meta.json` (`chronicler.enabled`, `chronicler.language`).
+  - **Off and later.** `enabled = false` or `--no-chronicler` turns it off. `python -m aiquarium summarize <run_id|path> [--language tr|en] [--no-write]` rebuilds the summaries of a saved run from `events.jsonl` alone and writes `summaries/day_NN.md`.
+  - **Schedule.** Code-built facts in M1; the LLM narrative in M2; lie detection and relationship analysis in M3.
+- **Reason:** User instruction 2026-12-30.
+- **Rejected:** letting the chronicler write into villager memory (breaks observer-only); letting the LLM build the facts (facts must be code-verified); prose without event citations (not auditable); a non-configurable language (Turkish is the default per the user).

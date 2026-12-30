@@ -19,6 +19,7 @@
   If a push ever asks for auth: run `git credential-manager github login` (or install gh: `winget install --id GitHub.cli` then `gh auth login`).
 - `pytest` is not installed. Globally installed `httpx`, `requests`, `python-dotenv`, `pydantic`, `numpy` exist but the project deliberately uses none of them (D-002). Do not import them.
 - Write JSONL logs with `newline="\n"`, `encoding="utf-8"`, because request hashes and replay comparisons depend on exact content.
+- `sys.stdout.encoding` is `cp1254` (Turkish Windows code page) on this machine. Turkish summary text prints natively on a real console; on pipes/redirects (Git Bash, `> file`) that would be mojibake, so `ui.terminal.print_safe()` folds Turkish characters to ASCII on non-UTF-8 pipes and on encodings that cannot represent them. `summaries/*.md` files are always UTF-8.
 - Package `aiquarium` under `src/`. Tests add `src/` to `sys.path` themselves (tests/support.py) so no install is needed;
   `python -m aiquarium` from the repo root needs either `pip install -e .` or `PYTHONPATH=src` — see STATE.md for what is in place.
 
